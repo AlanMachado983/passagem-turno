@@ -715,7 +715,6 @@ elif pagina=='📝 Nova Passagem':
 
     st.subheader('👥 Equipe')
     aus_det=[]
-    motivos_ausencias={}
     def campos_nomes(container,categoria,quantidade):
         """Campos compactos logo abaixo do indicador numérico."""
         for i in range(quantidade):
@@ -726,11 +725,6 @@ elif pagina=='📝 Nova Passagem':
                 label_visibility='collapsed')
             if nome.strip():
                 aus_det.append((categoria,nome.strip()))
-                if categoria=='Faltas':
-                    motivos_ausencias[(categoria,nome.strip())]=container.selectbox(
-                        f'Motivo da falta — {nome.strip()}',
-                        ['Não informado','Sem justificativa apresentada','Justificativa comunicada','Ausência autorizada','Aguardando justificativa','Outro motivo administrativo'],
-                        key=f'motivo_falta_{i}_{resp}_{data_reg.isoformat()}')
     h1,h2=st.columns(2)
     hc=int(h1.number_input('Headcount previsto do turno',min_value=0,step=1))
     ferias=int(h2.number_input('Férias (não contam como falta)',min_value=0,step=1))
@@ -955,7 +949,7 @@ elif pagina=='📝 Nova Passagem':
                         categoria TEXT NOT NULL, nome TEXT NOT NULL
                     )""")
                     for categoria,nome in aus_det:
-                        cur.execute('INSERT INTO colaboradores_ocorrencias(passagem_id,categoria,nome,motivo) VALUES(?,?,?,?)',(pid,categoria,nome,motivos_ausencias.get((categoria,nome))))
+                        cur.execute('INSERT INTO colaboradores_ocorrencias(passagem_id,categoria,nome) VALUES(?,?,?)',(pid,categoria,nome))
                 for r in pend: cur.execute('INSERT INTO pendencias(passagem_id,carga,cliente,situacao,motivo,descricao) VALUES(?,?,?,?,?,?)',(pid,*r))
                 c.commit();st.session_state['ultima_passagem_whats']=int(pid);st.success('Passagem salva com sucesso.')
             except Exception:
@@ -1335,7 +1329,7 @@ elif pagina=='👔 Visão do Supervisor':
                         st.markdown('##### Ranking de faltas no período')
                         st.dataframe(ranking,hide_index=True,use_container_width=True)
                         st.markdown('##### Datas, turnos e motivos das faltas')
-                        faltas_nomes['Motivo']=faltas_nomes['motivo'].fillna('Não informado').replace('', 'Não informado')
+                        faltas_nomes['Motivo']='Falta'
                         st.dataframe(faltas_nomes[['Data operacional','Turno','Nome','Motivo']].rename(columns={'Nome':'Colaborador'}),hide_index=True,use_container_width=True)
                 faltas_declaradas=int(pd.to_numeric(dados['ausencias'],errors='coerce').fillna(0).sum())
                 faltas_identificadas=len(faltas_nomes) if not faltas_nomes.empty else 0
@@ -1344,22 +1338,22 @@ elif pagina=='👔 Visão do Supervisor':
                 st.caption('O ranking conta uma falta por colaborador e passagem. Variações na grafia do nome podem aparecer como pessoas diferentes. Os dados são de uso interno.')
             except Exception:
                 st.info('A consulta de nomes ainda não está disponível para estes registros. Os totais de absenteísmo permanecem preservados.')
-        with st.expander('📋 Atestados registrados no período',expanded=False):
-            if ids_passagens:
-                try:
-                    atestados_nomes=query(
-                        "SELECT co.nome,p.data,p.turno FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id "
-                        "WHERE p.excluido_em IS NULL AND co.categoria='Atestados' AND co.passagem_id IN ("+','.join(['?']*len(ids_passagens))+") ORDER BY p.data DESC,p.id DESC",
-                        tuple(ids_passagens))
-                    if atestados_nomes.empty:
-                        st.info('Nenhum atestado com nome registrado neste período.')
-                    else:
-                        atestados_nomes['Data operacional']=pd.to_datetime(atestados_nomes['data']).dt.strftime('%d/%m/%Y')
-                        atestados_nomes['Turno']=atestados_nomes['turno'].apply(nome_turno)
-                        atestados_nomes['Motivo']='Atestado registrado'
-                        st.dataframe(atestados_nomes[['Data operacional','Turno','nome','Motivo']].rename(columns={'nome':'Colaborador'}),hide_index=True,use_container_width=True)
-                except Exception:
-                    st.warning('Não foi possível consultar os atestados.')
+        st.markdown('##### Ausências por colaborador e motivo')
+        st.caption('Classificação original informada pelo líder. Folgas são exibidas para consulta, mas não compõem o índice de absenteísmo.')
+        if ids_passagens:
+            try:
+                ausencias_nominais=query(
+                    "SELECT co.nome,co.categoria,p.data,p.turno FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id "
+                    "WHERE p.excluido_em IS NULL AND co.categoria IN ('Faltas','Folgas','Atestados') AND co.passagem_id IN ("+','.join(['?']*len(ids_passagens))+") ORDER BY p.data DESC,p.id DESC,co.nome",
+                    tuple(ids_passagens))
+                if ausencias_nominais.empty:
+                    st.info('Nenhuma ausência nominal registrada neste período.')
+                else:
+                    ausencias_nominais['Data operacional']=pd.to_datetime(ausencias_nominais['data']).dt.strftime('%d/%m/%Y')
+                    ausencias_nominais['Turno']=ausencias_nominais['turno'].apply(nome_turno)
+                    st.dataframe(ausencias_nominais[['Data operacional','Turno','nome','categoria']].rename(columns={'nome':'Colaborador','categoria':'Motivo da ausência'}),hide_index=True,use_container_width=True)
+            except Exception:
+                st.warning('Não foi possível consultar as ausências nominais.')
         st.markdown('#### Detalhamento da operação')
         if op=='CDA 01 - Separação':
             a,b,c,d=st.columns(4)
