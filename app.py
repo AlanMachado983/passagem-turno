@@ -151,6 +151,11 @@ def garantir_campos_efetivo():
         cur.execute('ALTER TABLE passagens ADD COLUMN IF NOT EXISTS folgas INTEGER NOT NULL DEFAULT 0')
         cur.execute('ALTER TABLE passagens ADD COLUMN IF NOT EXISTS atestados INTEGER NOT NULL DEFAULT 0')
         cur.execute('ALTER TABLE passagens ADD COLUMN IF NOT EXISTS reposicoes_recebidas INTEGER NOT NULL DEFAULT 0')
+        cur.execute("""CREATE TABLE IF NOT EXISTS colaboradores_ocorrencias (
+            id BIGSERIAL PRIMARY KEY, passagem_id BIGINT NOT NULL,
+            categoria TEXT NOT NULL, nome TEXT NOT NULL
+        )""")
+        cur.execute('ALTER TABLE colaboradores_ocorrencias ADD COLUMN IF NOT EXISTS motivo TEXT')
         c.commit()
     except Exception:
         c.rollback()
@@ -710,6 +715,7 @@ elif pagina=='📝 Nova Passagem':
 
     st.subheader('👥 Equipe')
     aus_det=[]
+    motivos_ausencias={}
     def campos_nomes(container,categoria,quantidade):
         """Campos compactos logo abaixo do indicador numérico."""
         for i in range(quantidade):
@@ -720,6 +726,11 @@ elif pagina=='📝 Nova Passagem':
                 label_visibility='collapsed')
             if nome.strip():
                 aus_det.append((categoria,nome.strip()))
+                if categoria=='Faltas':
+                    motivos_ausencias[(categoria,nome.strip())]=container.selectbox(
+                        f'Motivo da falta — {nome.strip()}',
+                        ['Não informado','Sem justificativa apresentada','Justificativa comunicada','Ausência autorizada','Aguardando justificativa','Outro motivo administrativo'],
+                        key=f'motivo_falta_{i}_{resp}_{data_reg.isoformat()}')
     h1,h2=st.columns(2)
     hc=int(h1.number_input('Headcount previsto do turno',min_value=0,step=1))
     ferias=int(h2.number_input('Férias (não contam como falta)',min_value=0,step=1))
@@ -944,7 +955,7 @@ elif pagina=='📝 Nova Passagem':
                         categoria TEXT NOT NULL, nome TEXT NOT NULL
                     )""")
                     for categoria,nome in aus_det:
-                        cur.execute('INSERT INTO colaboradores_ocorrencias(passagem_id,categoria,nome) VALUES(?,?,?)',(pid,categoria,nome))
+                        cur.execute('INSERT INTO colaboradores_ocorrencias(passagem_id,categoria,nome,motivo) VALUES(?,?,?,?)',(pid,categoria,nome,motivos_ausencias.get((categoria,nome))))
                 for r in pend: cur.execute('INSERT INTO pendencias(passagem_id,carga,cliente,situacao,motivo,descricao) VALUES(?,?,?,?,?,?)',(pid,*r))
                 c.commit();st.session_state['ultima_passagem_whats']=int(pid);st.success('Passagem salva com sucesso.')
             except Exception:
@@ -1298,7 +1309,7 @@ elif pagina=='👔 Visão do Supervisor':
             try:
                 marcadores=','.join(['?']*len(ids_passagens))
                 faltas_nomes=query(
-                    'SELECT co.passagem_id,co.categoria,co.nome,p.data,p.turno,p.operacao '
+                    'SELECT co.passagem_id,co.categoria,co.nome,co.motivo,p.data,p.turno,p.operacao '
                     'FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id '
                     'WHERE p.excluido_em IS NULL AND co.passagem_id IN ('+marcadores+') '
                     "AND co.categoria='Faltas' ORDER BY p.data DESC,p.id DESC",
@@ -1323,8 +1334,9 @@ elif pagina=='👔 Visão do Supervisor':
                         r3.metric('Maior recorrência',int(ranking['Faltas'].max()))
                         st.markdown('##### Ranking de faltas no período')
                         st.dataframe(ranking,hide_index=True,use_container_width=True)
-                        st.markdown('##### Datas e turnos das faltas')
-                        st.dataframe(faltas_nomes[['Data operacional','Turno','Nome']].rename(columns={'Nome':'Colaborador'}),hide_index=True,use_container_width=True)
+                        st.markdown('##### Datas, turnos e motivos das faltas')
+                        faltas_nomes['Motivo']=faltas_nomes['motivo'].fillna('Não informado').replace('', 'Não informado')
+                        st.dataframe(faltas_nomes[['Data operacional','Turno','Nome','Motivo']].rename(columns={'Nome':'Colaborador'}),hide_index=True,use_container_width=True)
                 faltas_declaradas=int(pd.to_numeric(dados['ausencias'],errors='coerce').fillna(0).sum())
                 faltas_identificadas=len(faltas_nomes) if not faltas_nomes.empty else 0
                 if faltas_declaradas>faltas_identificadas:
@@ -1332,6 +1344,22 @@ elif pagina=='👔 Visão do Supervisor':
                 st.caption('O ranking conta uma falta por colaborador e passagem. Variações na grafia do nome podem aparecer como pessoas diferentes. Os dados são de uso interno.')
             except Exception:
                 st.info('A consulta de nomes ainda não está disponível para estes registros. Os totais de absenteísmo permanecem preservados.')
+        with st.expander('📋 Atestados registrados no período',expanded=False):
+            if ids_passagens:
+                try:
+                    atestados_nomes=query(
+                        "SELECT co.nome,p.data,p.turno FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id "
+                        "WHERE p.excluido_em IS NULL AND co.categoria='Atestados' AND co.passagem_id IN ("+','.join(['?']*len(ids_passagens))+") ORDER BY p.data DESC,p.id DESC",
+                        tuple(ids_passagens))
+                    if atestados_nomes.empty:
+                        st.info('Nenhum atestado com nome registrado neste período.')
+                    else:
+                        atestados_nomes['Data operacional']=pd.to_datetime(atestados_nomes['data']).dt.strftime('%d/%m/%Y')
+                        atestados_nomes['Turno']=atestados_nomes['turno'].apply(nome_turno)
+                        atestados_nomes['Motivo']='Atestado registrado'
+                        st.dataframe(atestados_nomes[['Data operacional','Turno','nome','Motivo']].rename(columns={'nome':'Colaborador'}),hide_index=True,use_container_width=True)
+                except Exception:
+                    st.warning('Não foi possível consultar os atestados.')
         st.markdown('#### Detalhamento da operação')
         if op=='CDA 01 - Separação':
             a,b,c,d=st.columns(4)
@@ -1615,7 +1643,7 @@ elif pagina=='🕘 Histórico':
             rid_nomes=st.selectbox('Passagem para consultar os nomes',list(opcoes_nomes),index=None,format_func=lambda x:opcoes_nomes[x],key='historico_nomes')
             if rid_nomes is not None:
                 try:
-                    nomes_reg=query('SELECT categoria AS "Categoria", nome AS "Colaborador" FROM colaboradores_ocorrencias WHERE passagem_id=? ORDER BY categoria,nome',(int(rid_nomes),))
+                    nomes_reg=query('SELECT categoria AS "Categoria", nome AS "Colaborador", motivo AS "Motivo" FROM colaboradores_ocorrencias WHERE passagem_id=? ORDER BY categoria,nome',(int(rid_nomes),))
                     if nomes_reg.empty:
                         st.info('Nenhum nome individual informado nesta passagem.')
                     else:
@@ -1673,8 +1701,8 @@ elif pagina=='🕘 Histórico':
                                         autor TEXT NOT NULL, motivo TEXT NOT NULL,
                                         alterado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
                                     )""")
-                                    cursor_corr.execute('UPDATE colaboradores_ocorrencias SET categoria=? WHERE id=? AND passagem_id=?',
-                                                        (destino,int(id_pessoa),int(rid_corr)))
+                                    cursor_corr.execute('UPDATE colaboradores_ocorrencias SET categoria=?, motivo=? WHERE id=? AND passagem_id=?',
+                                                        (destino,None,int(id_pessoa),int(rid_corr)))
                                     cursor_corr.execute('UPDATE passagens SET ausencias=?,atestados=?,presentes=?,absenteismo=? WHERE id=?',
                                                         (novas_faltas,novos_atestados,novos_presentes,novo_pct,int(rid_corr)))
                                     cursor_corr.execute("""INSERT INTO ocorrencias_revisoes
