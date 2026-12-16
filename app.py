@@ -720,8 +720,13 @@ elif pagina=='📝 Nova Passagem':
     from operational_rules import liderancas_para_data
     instante_formulario=agora_operacional()
     data_padrao=instante_formulario.date()-timedelta(days=instante_formulario.hour<6)
-    data_reg=st.date_input('Data operacional da passagem',value=data_padrao,
-                           help='Selecione a data de início do turno, inclusive para passagens antigas.')
+    modo_historico=st.checkbox('Registrar passagem de outra data',key='passagem_outra_data')
+    if modo_historico:
+        data_reg=st.date_input('Data operacional da passagem',value=data_padrao,
+                               help='Use somente para registrar uma passagem antiga ou corrigir a data de referência.')
+    else:
+        data_reg=data_padrao
+        st.info('Data operacional automática: '+data_reg.strftime('%d/%m/%Y')+' · Na madrugada, até 06h, pertence ao plantão anterior.')
     lideres_data=liderancas_para_data(data_reg,LIDERES)
     resp=st.selectbox('Líder',options=list(lideres_data),index=None,placeholder='Selecione seu nome')
     if not resp:
@@ -741,7 +746,9 @@ elif pagina=='📝 Nova Passagem':
     data_extenso=f'{dias_semana_pt[data_reg.weekday()]}, {data_reg.strftime("%d/%m/%Y")}'
     st.info(f'📅 **DATA OPERACIONAL: {data_extenso}** | **{turno_nome}** | {area}')
     st.caption('A data operacional define a escala e a liderança vigentes. O horário real de registro é salvo separadamente.')
-    data_confirmada=True
+    data_confirmada=not modo_historico
+    if modo_historico:
+        data_confirmada=st.checkbox('Confirmo a data escolhida para esta passagem',key='confirmar_data_'+str(data_reg))
     # Permissões operacionais por líder; a área e o turno permanecem automáticos.
     if configuracao_lider.get('operacao'):
         operacao=configuracao_lider['operacao']
@@ -1842,5 +1849,6 @@ else:
 
 st.divider()
 st.caption('Passagem de Turno ADIMAX  •  Desenvolvido por Alan Machado')
+
 
 
