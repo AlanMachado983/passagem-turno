@@ -1092,7 +1092,9 @@ elif pagina=='🏢 Torre de Controle':
             st.caption('A ausência de um registro não significa produção zero. A Torre utiliza apenas passagens efetivamente registradas.')
 
 elif pagina=='👔 Visão do Supervisor':
-    st.header('👔 Visão do Supervisor')
+    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
+    from central_design import painel
+    st.header('Visão do Supervisor')
     st.caption('Acompanhe somente as informações da sua operação. A seleção do nome é um filtro de visualização, não uma autenticação.')
     supervisores={
         'ANDRE FORTUNATO':'CDA 01 - Separação',
@@ -1105,7 +1107,7 @@ elif pagina=='👔 Visão do Supervisor':
         st.info('Selecione seu nome para visualizar os indicadores da área.')
         st.stop()
     op=supervisores[supervisor]
-    st.info('Área sob responsabilidade: '+op)
+    st.markdown(painel(op,'<small>Indicadores da supervisão</small>'),unsafe_allow_html=True)
     hoje=agora_operacional().date()
     ini=hoje-timedelta(days=6)
     c1,c2=st.columns(2)
@@ -1122,10 +1124,8 @@ elif pagina=='👔 Visão do Supervisor':
         dados=query('SELECT * FROM passagens WHERE excluido_em IS NULL AND operacao=? AND data BETWEEN ? AND ? ORDER BY id DESC',(op,str(di-timedelta(days=1)) if op=='CDA 01 - Separação' else str(di),str(dfim)))
     else:
         dados=query('SELECT * FROM passagens WHERE excluido_em IS NULL AND operacao=? AND data BETWEEN ? AND ? AND turno=? ORDER BY id DESC',(op,str(di-timedelta(days=1)) if op=='CDA 01 - Separação' and turno_filtro=='T3' else str(di),str(dfim),turno_filtro))
-    if op!='Estoque' and not dados.empty:
-        dados['Data_ciclo']=dados.apply(lambda r:data_ciclo_operacional(r['data'],r['turno'],r['operacao']),axis=1)
-        dados=dados[(dados['Data_ciclo']>=di)&(dados['Data_ciclo']<=dfim)].copy()
-        st.caption('Separação CDA 01: T3 da véspera + T1 + T2. Carregamento CDA 01 e CDA 02: data operacional da turma, preservando o histórico T1/T2/T3. Estoque: 2x2.')
+    dados=passagens_periodo(dados,di,dfim)
+    st.caption('Separação CDA 01: T3 da véspera + T1/T2 da data. Demais operações: data operacional registrada. Uma versão por equipe e ciclo.')
     registros_data_final=dados[dados['data'].astype(str).str[:10]==dfim.isoformat()]['turno'].tolist() if not dados.empty else []
     quadro_2x2=quadro_passagens_2x2(dfim, op, registros_data_final, agora_operacional())
     if turno_filtro!='Todos os turnos':
@@ -1134,7 +1134,7 @@ elif pagina=='👔 Visão do Supervisor':
         st.markdown('#### Situação das passagens 2x2')
         st.caption('Data operacional: '+dfim.strftime('%d/%m/%Y')+' · considera o filtro de turno selecionado.')
         quadro(pd.DataFrame(quadro_2x2), hide_index=True, use_container_width=True)
-    if op=='CDA 02':
+    if op=='CDA 02' and st.checkbox('Consultar movimentos do VIRA 360 no período',key='sup_consultar_vira'):
         st.markdown('#### 🚛 Transbordos — Recebimento e Carregamento')
         st.caption('Dados consultados diretamente do aplicativo de Transbordos, respeitando data e turno. Independem do preenchimento da passagem.')
         periodo=(dfim-di).days+1
@@ -1236,7 +1236,8 @@ elif pagina=='👔 Visão do Supervisor':
         else:
             b.metric('Veículos carregados' if op=='CDA 01 - Carregamento' else 'Cargas',f"{dados['Movimentos'].sum():g}")
             c.metric('Toneladas',fmt_t(dados['Volume_t'].sum()))
-        d.metric('Absenteísmo',f'{total_aus/total_hc*100:.1f}%' if total_hc else '—')
+        percentual=percentual_presenca(dados)
+        d.metric('Absenteísmo',f'{percentual:.1f}%' if percentual is not None else '-')
         st.markdown('#### 👥 Efetivo e absenteísmo')
         total_previsto=int(dados['headcount'].sum())
         total_ferias=int(dados['ferias'].sum())
@@ -1256,67 +1257,68 @@ elif pagina=='👔 Visão do Supervisor':
         equipe_detalhe=dados[['data','turno','responsavel','headcount','ferias','afastamentos','folgas','atestados','ausencias']].copy()
         equipe_detalhe['Efetivo considerado']=(equipe_detalhe['headcount']-equipe_detalhe['ferias']-equipe_detalhe['afastamentos']-equipe_detalhe['folgas']).clip(lower=0)
         equipe_detalhe['Presentes']=(equipe_detalhe['Efetivo considerado']-equipe_detalhe['ausencias']-equipe_detalhe['atestados']).clip(lower=0)
-        equipe_detalhe['Absenteísmo (%)']=equipe_detalhe.apply(lambda r: round(100*(r['ausencias']+r['atestados'])/r['Efetivo considerado'],1) if r['Efetivo considerado'] else 0,axis=1)
+        equipe_detalhe['Absenteísmo (%)']=equipe_detalhe.apply(lambda r: round(100*(r['ausencias']+r['atestados'])/r['Efetivo considerado'],1) if r['Efetivo considerado'] and (r['ausencias']+r['atestados']) <= r['Efetivo considerado'] else None,axis=1)
         equipe_detalhe['turno']=equipe_detalhe['turno'].apply(nome_turno)
         quadro(equipe_detalhe.rename(columns={'data':'Data','turno':'Turno','responsavel':'Líder','headcount':'Headcount previsto','ferias':'Férias','afastamentos':'Afastamentos','folgas':'Folgas','atestados':'Atestados','ausencias':'Faltas'}),hide_index=True,use_container_width=True)
-        st.markdown('#### 📋 Quem faltou no turno')
-        st.caption('Nomes informados pelos líderes nas passagens selecionadas. Ranking somente de faltas não programadas; atestados, férias, afastamentos e folgas ficam fora.')
-        ids_passagens=[int(v) for v in dados['id'].dropna().tolist()]
-        if ids_passagens:
-            try:
-                marcadores=','.join(['?']*len(ids_passagens))
-                faltas_nomes=query(
-                    'SELECT co.passagem_id,co.categoria,co.nome,co.motivo,p.data,p.turno,p.operacao '
-                    'FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id '
-                    'WHERE p.excluido_em IS NULL AND co.passagem_id IN ('+marcadores+') '
-                    "AND co.categoria='Faltas' ORDER BY p.data DESC,p.id DESC",
-                    tuple(ids_passagens))
-                if faltas_nomes.empty:
-                    st.info('Nenhum nome de colaborador faltante foi registrado nas passagens deste período.')
-                else:
-                    faltas_nomes['Nome']=faltas_nomes['nome'].astype(str).str.strip().str.replace(r'\\s+',' ',regex=True).str.upper()
-                    faltas_nomes=faltas_nomes[faltas_nomes['Nome']!=''].drop_duplicates(subset=['passagem_id','Nome']).copy()
-                    faltas_nomes['Data operacional']=pd.to_datetime(faltas_nomes['data']).dt.strftime('%d/%m/%Y')
-                    faltas_nomes['Turno']=faltas_nomes['turno'].apply(nome_turno)
+        with st.expander('Equipe: faltas e ausências nominais',expanded=False):
+            st.markdown('#### 📋 Quem faltou no turno')
+            st.caption('Nomes informados pelos líderes nas passagens selecionadas. Ranking somente de faltas não programadas; atestados, férias, afastamentos e folgas ficam fora.')
+            ids_passagens=[int(v) for v in dados['id'].dropna().tolist()]
+            if ids_passagens:
+                try:
+                    marcadores=','.join(['?']*len(ids_passagens))
+                    faltas_nomes=query(
+                        'SELECT co.passagem_id,co.categoria,co.nome,co.motivo,p.data,p.turno,p.operacao '
+                        'FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id '
+                        'WHERE p.excluido_em IS NULL AND co.passagem_id IN ('+marcadores+') '
+                        "AND co.categoria='Faltas' ORDER BY p.data DESC,p.id DESC",
+                        tuple(ids_passagens))
                     if faltas_nomes.empty:
-                        st.info('Não há nomes preenchidos nas faltas do período.')
+                        st.info('Nenhum nome de colaborador faltante foi registrado nas passagens deste período.')
                     else:
-                        ranking=(faltas_nomes.groupby('Nome',as_index=False)
-                                 .agg(Faltas=('passagem_id','count'),Turnos=('Turno',lambda x:', '.join(sorted(set(x)))))
-                                 .sort_values(['Faltas','Nome'],ascending=[False,True]).reset_index(drop=True))
-                        ranking.insert(0,'Posição',range(1,len(ranking)+1))
-                        r1,r2,r3=st.columns(3)
-                        r1.metric('Faltas com nome',len(faltas_nomes))
-                        r2.metric('Colaboradores identificados',len(ranking))
-                        r3.metric('Maior recorrência',int(ranking['Faltas'].max()))
-                        st.markdown('##### Ranking de faltas no período')
-                        quadro(ranking,hide_index=True,use_container_width=True)
-                        st.markdown('##### Datas, turnos e motivos das faltas')
-                        faltas_nomes['Motivo']='Falta'
-                        quadro(faltas_nomes[['Data operacional','Turno','Nome','Motivo']].rename(columns={'Nome':'Colaborador'}),hide_index=True,use_container_width=True)
-                faltas_declaradas=int(pd.to_numeric(dados['ausencias'],errors='coerce').fillna(0).sum())
-                faltas_identificadas=len(faltas_nomes) if not faltas_nomes.empty else 0
-                if faltas_declaradas>faltas_identificadas:
-                    st.warning(f'Existem {faltas_declaradas-faltas_identificadas} falta(s) informada(s) sem nome identificado neste período. O ranking não inclui essas faltas.')
-                st.caption('O ranking conta uma falta por colaborador e passagem. Variações na grafia do nome podem aparecer como pessoas diferentes. Os dados são de uso interno.')
-            except Exception:
-                st.info('A consulta de nomes ainda não está disponível para estes registros. Os totais de absenteísmo permanecem preservados.')
-        st.markdown('##### Ausências por colaborador e motivo')
-        st.caption('Classificação original informada pelo líder. Folgas são exibidas para consulta, mas não compõem o índice de absenteísmo.')
-        if ids_passagens:
-            try:
-                ausencias_nominais=query(
-                    "SELECT co.nome,co.categoria,p.data,p.turno FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id "
-                    "WHERE p.excluido_em IS NULL AND co.categoria IN ('Faltas','Folgas','Atestados') AND co.passagem_id IN ("+','.join(['?']*len(ids_passagens))+") ORDER BY p.data DESC,p.id DESC,co.nome",
-                    tuple(ids_passagens))
-                if ausencias_nominais.empty:
-                    st.info('Nenhuma ausência nominal registrada neste período.')
-                else:
-                    ausencias_nominais['Data operacional']=pd.to_datetime(ausencias_nominais['data']).dt.strftime('%d/%m/%Y')
-                    ausencias_nominais['Turno']=ausencias_nominais['turno'].apply(nome_turno)
-                    quadro(ausencias_nominais[['Data operacional','Turno','nome','categoria']].rename(columns={'nome':'Colaborador','categoria':'Motivo da ausência'}),hide_index=True,use_container_width=True)
-            except Exception:
-                st.warning('Não foi possível consultar as ausências nominais.')
+                        faltas_nomes['Nome']=faltas_nomes['nome'].astype(str).str.strip().str.replace(r'\\s+',' ',regex=True).str.upper()
+                        faltas_nomes=faltas_nomes[faltas_nomes['Nome']!=''].drop_duplicates(subset=['passagem_id','Nome']).copy()
+                        faltas_nomes['Data operacional']=pd.to_datetime(faltas_nomes['data']).dt.strftime('%d/%m/%Y')
+                        faltas_nomes['Turno']=faltas_nomes['turno'].apply(nome_turno)
+                        if faltas_nomes.empty:
+                            st.info('Não há nomes preenchidos nas faltas do período.')
+                        else:
+                            ranking=(faltas_nomes.groupby('Nome',as_index=False)
+                                     .agg(Faltas=('passagem_id','count'),Turnos=('Turno',lambda x:', '.join(sorted(set(x)))))
+                                     .sort_values(['Faltas','Nome'],ascending=[False,True]).reset_index(drop=True))
+                            ranking.insert(0,'Posição',range(1,len(ranking)+1))
+                            r1,r2,r3=st.columns(3)
+                            r1.metric('Faltas com nome',len(faltas_nomes))
+                            r2.metric('Colaboradores identificados',len(ranking))
+                            r3.metric('Maior recorrência',int(ranking['Faltas'].max()))
+                            st.markdown('##### Ranking de faltas no período')
+                            quadro(ranking,hide_index=True,use_container_width=True)
+                            st.markdown('##### Datas, turnos e motivos das faltas')
+                            faltas_nomes['Motivo']='Falta'
+                            quadro(faltas_nomes[['Data operacional','Turno','Nome','Motivo']].rename(columns={'Nome':'Colaborador'}),hide_index=True,use_container_width=True)
+                    faltas_declaradas=int(pd.to_numeric(dados['ausencias'],errors='coerce').fillna(0).sum())
+                    faltas_identificadas=len(faltas_nomes) if not faltas_nomes.empty else 0
+                    if faltas_declaradas>faltas_identificadas:
+                        st.warning(f'Existem {faltas_declaradas-faltas_identificadas} falta(s) informada(s) sem nome identificado neste período. O ranking não inclui essas faltas.')
+                    st.caption('O ranking conta uma falta por colaborador e passagem. Variações na grafia do nome podem aparecer como pessoas diferentes. Os dados são de uso interno.')
+                except Exception:
+                    st.info('A consulta de nomes ainda não está disponível para estes registros. Os totais de absenteísmo permanecem preservados.')
+            st.markdown('##### Ausências por colaborador e motivo')
+            st.caption('Classificação original informada pelo líder. Folgas são exibidas para consulta, mas não compõem o índice de absenteísmo.')
+            if ids_passagens:
+                try:
+                    ausencias_nominais=query(
+                        "SELECT co.nome,co.categoria,p.data,p.turno FROM colaboradores_ocorrencias co JOIN passagens p ON p.id=co.passagem_id "
+                        "WHERE p.excluido_em IS NULL AND co.categoria IN ('Faltas','Folgas','Atestados') AND co.passagem_id IN ("+','.join(['?']*len(ids_passagens))+") ORDER BY p.data DESC,p.id DESC,co.nome",
+                        tuple(ids_passagens))
+                    if ausencias_nominais.empty:
+                        st.info('Nenhuma ausência nominal registrada neste período.')
+                    else:
+                        ausencias_nominais['Data operacional']=pd.to_datetime(ausencias_nominais['data']).dt.strftime('%d/%m/%Y')
+                        ausencias_nominais['Turno']=ausencias_nominais['turno'].apply(nome_turno)
+                        quadro(ausencias_nominais[['Data operacional','Turno','nome','categoria']].rename(columns={'nome':'Colaborador','categoria':'Motivo da ausência'}),hide_index=True,use_container_width=True)
+                except Exception:
+                    st.warning('Não foi possível consultar as ausências nominais.')
         st.markdown('#### Detalhamento da operação')
         if op=='CDA 01 - Separação':
             a,b,c,d=st.columns(4)
@@ -1414,16 +1416,16 @@ elif pagina=='👔 Visão do Supervisor':
         if vagas_base.empty:
             st.info('Nenhuma vaga para contratação informada nas passagens do período.')
         else:
-            vagas_turno=vagas_base.groupby('turno',as_index=False)['vagas_contratacao'].max()
+            vagas_turno=vagas_atuais(vagas_base)
             vagas_turno['Turno']=vagas_turno['turno'].apply(nome_turno)
-            quadro(vagas_turno[['Turno','vagas_contratacao']].rename(columns={'vagas_contratacao':'Vagas abertas (último valor máximo no período)'}),hide_index=True,use_container_width=True)
+            quadro(vagas_turno[['Turno','vagas_contratacao']].rename(columns={'vagas_contratacao':'Vagas abertas (último valor informado)'}),hide_index=True,use_container_width=True)
             st.caption('Não somar vagas de dias diferentes: a mesma vaga pode permanecer aberta. Para uma visão diária, filtre uma única data.')
         st.markdown('#### Evolução da área')
         if op=='Estoque':
-            evol=dados.groupby('data',as_index=True)[['recebimento_producao_paletes','abastecimento_picking_paletes']].sum()
+            evol=dados.groupby('Data_ciclo',as_index=True)[['recebimento_producao_paletes','abastecimento_picking_paletes']].sum()
             st.line_chart(evol)
         else:
-            evol=dados.groupby('data',as_index=True)[['Volume_t','Movimentos']].sum()
+            evol=dados.groupby('Data_ciclo',as_index=True)[['Volume_t','Movimentos']].sum()
             st.line_chart(evol)
         st.markdown('#### Resultado por turno')
         if op=='Estoque':
@@ -1438,7 +1440,7 @@ elif pagina=='👔 Visão do Supervisor':
             dados['Efetivo_abs']=(dados['headcount']-dados['ferias']-dados['afastamentos']-dados['folgas']).clip(lower=0)
             por_turno=dados.groupby('turno',as_index=False).agg(Passagens=('id','count'),Movimentos=('Movimentos','sum'),Toneladas=('Volume_t','sum'),Ausencias=('ausencias','sum'),Atestados=('atestados','sum'),Headcount=('Efetivo_abs','sum'))
             por_turno['Turno']=por_turno['turno'].apply(nome_turno)
-            por_turno['Absenteísmo (%)']=por_turno.apply(lambda r: round((r['Ausencias']+r['Atestados'])/r['Headcount']*100,1) if r['Headcount'] else 0,axis=1)
+            por_turno['Absenteísmo (%)']=por_turno.apply(lambda r: round((r['Ausencias']+r['Atestados'])/r['Headcount']*100,1) if r['Headcount'] else None,axis=1)
             quadro(por_turno[['Turno','Passagens','Movimentos','Toneladas','Absenteísmo (%)']],hide_index=True,use_container_width=True)
         st.markdown('#### Ofensores e observações')
         ocorrencias=dados[(dados['ofensor'].fillna('Sem ofensor')!='Sem ofensor') | (dados['observacoes'].fillna('').str.strip()!='')].copy()
