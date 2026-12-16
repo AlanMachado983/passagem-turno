@@ -942,33 +942,8 @@ elif pagina=='📝 Nova Passagem':
         mostrar_resumo_whatsapp(st.session_state['ultima_passagem_whats'])
 
 elif pagina=='👁️ Visão Atual':
-    st.header('👁️ Visão atual')
-    st.caption('Separação CDA 01: T3 da véspera + T1 + T2. Carregamento CDA 01 e CDA 02: turma e data operacional registradas, incluindo o histórico T1/T2/T3. Estoque: 2x2.')
-    df=query('SELECT * FROM passagens WHERE excluido_em IS NULL ORDER BY id DESC')
-    if df.empty: st.info('Ainda não existem passagens salvas.')
-    else:
-        latest=df.groupby(['operacao','turno'],as_index=False).first()
-        latest['Ordem']=latest.apply(lambda r: ({'T1':0,'T2':1,'T3':2} if r['operacao']=='CDA 01 - Carregamento' else {'T3':0,'T1':1,'T2':2,'2X2 1A':3,'2X2 1B':4,'2X2 2A':5,'2X2 2B':6}).get(r['turno'],7),axis=1)
-        latest=latest.sort_values(['operacao','Ordem'])
-        for _,r in latest.iterrows():
-            with st.expander(f"{r['operacao']} • {nome_turno(r['turno'])} • {r['status']}",expanded=True):
-                if r['operacao']=='Estoque':
-                    c1,c2,c3,c4=st.columns(4)
-                    c1.metric('Recebimento Produção',f"{r['recebimento_producao_kg']:,.0f} kg".replace(',','.'))
-                    c2.metric('Paletes recebidos',f"{r['recebimento_producao_paletes']:g}")
-                    c3.metric('Abastecimento Picking',f"{r['abastecimento_picking_kg']:,.0f} kg".replace(',','.'))
-                    c4.metric('Paletes abastecidos',f"{r['abastecimento_picking_paletes']:g}")
-                    st.caption(f"Responsável: {nome_lider(r['responsavel'])} • Absenteísmo: {r['absenteismo']:.1f}%")
-                    if r['pendencias_proximo_turno']: st.warning(r['pendencias_proximo_turno'])
-                else:
-                    cargas_visao = r['veiculos_carregados'] if r['operacao']=='CDA 01 - Carregamento' else r['cargas_realizadas']
-                    ton_visao = em_toneladas(r['toneladas_realizadas']) if r['operacao'] in ['CDA 01 - Separação','CDA 01 - Carregamento'] else em_toneladas(r['toneladas_estoque'])
-                    c1,c2,c3,c4=st.columns(4)
-                    c1.metric('Responsável',nome_lider(r['responsavel']))
-                    c2.metric('Absenteísmo',f"{r['absenteismo']:.1f}%")
-                    c3.metric('Cargas',f"{cargas_visao:g}")
-                    c4.metric('Toneladas',f"{ton_visao:.1f} t")
-                if r['observacoes']: st.write(r['observacoes'])
+    from operational_view import mostrar_operacional
+    mostrar_operacional(st,query,agora_operacional(),LIDERES,em_toneladas,mostrar_resumo_whatsapp)
 
 elif pagina=='🏢 Torre de Controle':
     st.header('🏢 Torre de Controle | ADIMAX')
