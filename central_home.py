@@ -5,6 +5,13 @@ from operational_rules import ciclo_operacional
 
 OPERACOES = ('CDA 01 - Separação', 'CDA 01 - Carregamento', 'CDA 02', 'Estoque')
 
+def resumo_estoque(registros, paletes, peso_kg, movimento):
+    quantidade=sum(float(r.get(paletes) or 0) for r in registros)
+    pesos=[r.get(peso_kg) for r in registros]
+    volume=('Peso não informado' if any(v is None for v in pesos) else
+            f'{sum(float(v) for v in pesos)/1000:,.1f} t'.replace(',', 'X').replace('.', ',').replace('X','.'))
+    return f'{quantidade:g} paletes {movimento} · {volume}'
+
 def registros_do_dia(registros, dia):
     ultimos = {}
     for registro in registros:
@@ -76,8 +83,8 @@ def mostrar_central(st, query, agora, abrir_nova):
         status='Crítico' if any(r in criticos for r in parte) else 'Atenção' if any(r in atencao for r in parte) else 'Normal'
         cor='danger' if status=='Crítico' else 'warn' if status=='Atenção' else ''
         if operacao=='Estoque':
-            resultado=f"{total(parte,'recebimento_producao_paletes'):g} paletes recebidos"
-            adicional=f"{total(parte,'abastecimento_picking_paletes'):g} paletes abastecidos"
+            resultado=resumo_estoque(parte,'recebimento_producao_paletes','recebimento_producao_kg','recebidos')
+            adicional=resumo_estoque(parte,'abastecimento_picking_paletes','abastecimento_picking_kg','abastecidos')
         else:
             campo,unidade=('veiculos_carregados','veículos') if operacao=='CDA 01 - Carregamento' else ('cargas_realizadas','cargas')
             resultado=f'{total(parte,campo):g} {unidade}'
