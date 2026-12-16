@@ -87,6 +87,17 @@ def headers_integracao_vira():
         raise RuntimeError('Configure VIRA360_INTEGRATION_KEY nos Secrets do Streamlit')
     return {'Accept':'application/json','X-Integration-Key':str(chave)}
 
+def motivo_contingencia_vira(erro):
+    from urllib.error import HTTPError, URLError
+    if isinstance(erro, HTTPError):
+        if erro.code in (401, 403):
+            return 'O VIRA 360 não autorizou a consulta automática.'
+        if erro.code in (502, 503, 504):
+            return 'O VIRA 360 está temporariamente indisponível.'
+    if isinstance(erro, TimeoutError) or (isinstance(erro, URLError) and isinstance(erro.reason, TimeoutError)):
+        return 'O VIRA 360 não respondeu a tempo.'
+    return 'Não foi possível concluir a consulta automática ao VIRA 360.'
+
 @st.cache_data(ttl=45, show_spinner=False)
 def consultar_transbordos(data_ref, turno_ref):
     import json, urllib.parse, urllib.request, unicodedata
@@ -857,7 +868,7 @@ elif pagina=='📝 Nova Passagem':
             st.caption('Atualização da consulta a cada 45 segundos; valores registrados na passagem ao salvar.')
         except Exception as erro_trans:
             st.warning('⚠️ Integração com Vira 360 temporariamente indisponível. A passagem pode continuar com lançamento manual de contingência.')
-            st.caption('O Vira 360 passou a exigir autenticação na consulta. Os valores abaixo devem ser conferidos com o registro do Vira 360. Nenhuma movimentação será alterada no sistema de origem.')
+            st.caption(motivo_contingencia_vira(erro_trans) + ' Confira os valores abaixo no VIRA 360 antes de salvar. Nenhuma movimentação será alterada no sistema de origem.')
             tr=[]
             cols_trans=st.columns(4)
             for i,nome in enumerate(setores_trans):
