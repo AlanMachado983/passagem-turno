@@ -523,12 +523,13 @@ st.markdown('''<style>
 [data-testid="stSidebar"]{background:#171717}[data-testid="stSidebar"] p,[data-testid="stSidebar"] label,[data-testid="stSidebar"] h2{color:#fff}[data-testid="stSidebar"] [role="radiogroup"] label{padding:7px 4px}.stButton>button[kind="primary"]{background:#f5b400;color:#171717;border:0}[data-testid="stMetric"]{background:#f7f7f7;border:1px solid #e6e6e6;border-radius:12px;padding:12px}.block-container{padding-top:1.1rem}.hero{background:linear-gradient(90deg,#111,#2a2a2a);padding:22px 28px;border-radius:16px;border-left:8px solid #f5b400;color:white;margin-bottom:16px}.hero h1{margin:0;font-size:34px}.hero p{margin:5px 0 0;color:#ddd}.kpi{border:1px solid #e6e6e6;border-radius:14px;padding:14px;background:white}.stButton>button{border-radius:10px;font-weight:700}.status{font-size:22px;font-weight:800}.small{color:#666;font-size:13px}
 </style>''',unsafe_allow_html=True)
 
-st.markdown('<div class="hero"><h1>Central Logística 360° — ADIMAX</h1><p>Logística • CDA 01 • CDA 02 • Estoque</p></div>',unsafe_allow_html=True)
+from central_design import cabecalho
+cabecalho(st, APP_DIR)
 
 with st.sidebar:
-    st.image(str(APP_DIR / 'static' / 'icon-192.png'), width=144)
-    st.markdown('## ADIMAX')
-    if os.path.exists('assets/caminhoes.png'): st.image('assets/caminhoes.png',use_container_width=True)
+    st.markdown("<div class='cl-brand'>ADIMAX</div>",unsafe_allow_html=True)
+
+
     destinos={'🏠 Central Logística 360°':'🏠 Central', '📝 Nova Passagem':'📝 Nova Passagem',
               '📊 Gestão à Vista — GDD':'🎯 Planejado do Dia', '👁️ Visão Operacional':'👁️ Visão Atual',
               '👔 Visão do Supervisor':'👔 Visão do Supervisor', '🏢 Torre de Controle':'🏢 Torre de Controle',
@@ -549,6 +550,10 @@ with st.sidebar:
         st.caption('As opções variam conforme o navegador. O app precisa de internet. '
                    'O nome e o ícone do atalho podem depender do navegador.')
 
+
+with st.sidebar:
+    if (APP_DIR / 'assets' / 'fabrica.png').exists():
+        st.image(str(APP_DIR / 'assets' / 'fabrica.png'),use_container_width=True)
 
 def abrir_nova_passagem():
     st.session_state['central_nav']='📝 Nova Passagem'
