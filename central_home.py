@@ -37,10 +37,12 @@ def mostrar_central(st, query, agora, abrir_nova):
     from collections import Counter
     from central_design import painel
     cumprimento = 'Bom dia' if agora.hour < 12 else 'Boa tarde' if agora.hour < 18 else 'Boa noite'
-    st.markdown(f'<div class="cl-welcome"><h2>{cumprimento}, Liderança!</h2><p>Acompanhe os resultados da operação e os principais pontos de atenção.</p></div>',unsafe_allow_html=True)
-    periodo = st.radio('Período da operação', ['Fechamento de ontem', 'Operação de hoje'], horizontal=True)
+    intro, periodo_col = st.columns([3,1])
+    with periodo_col:
+        periodo = st.selectbox('Período da operação', ['Fechamento de ontem', 'Operação de hoje'],label_visibility='collapsed')
     dia = agora.date()-timedelta(days=periodo=='Fechamento de ontem')
-    st.caption(dia.strftime('%d/%m/%Y')+' · Data operacional · Dados registrados')
+    with intro:
+        st.markdown(f'<div class="cl-welcome"><h2>{cumprimento}, Liderança!</h2><p>Resultado da operação e principais pontos de atenção · {dia.strftime("%d/%m/%Y")}</p></div>',unsafe_allow_html=True)
     dados = query('SELECT * FROM passagens WHERE excluido_em IS NULL AND data BETWEEN ? AND ? ORDER BY id',
                   (str(dia-timedelta(days=7)),str(dia)))
     todos = dados.to_dict('records') if not dados.empty else []
@@ -81,7 +83,7 @@ def mostrar_central(st, query, agora, abrir_nova):
             adicional=f'{peso(parte):,.1f} t'.replace(',', 'X').replace('.', ',').replace('X','.') if operacao.startswith('CDA 01') else '—'
         linhas.append(f'<tr><td>{escape(nome)}</td><td>{escape(resultado)}</td><td>{escape(adicional)}</td><td><span class="cl-badge {cor}">{status}</span></td></tr>')
     ocorrencias=[r for r in registros if r in atencao or r in criticos or str(r.get('ofensor') or '').strip() not in ('','Sem ofensor')]
-    radar=''.join('<div class="cl-radar"><b>'+('🔴 ' if r in criticos else '⚠ ')+escape(str(r.get('ofensor') or 'Atenção à operação'))+'</b><small>'+escape(r['operacao'])+' · '+escape(str(r['turno']))+'</small></div>' for r in ocorrencias[:5])
+    radar=''.join('<div class="cl-radar"><b>'+('🔴 ' if r in criticos else '⚠ ')+escape(str(r.get('ofensor')) if str(r.get('ofensor') or '') not in ('','Sem ofensor') else str(r.get('observacoes') or 'Operação em atenção')[:150])+'</b><small>'+escape(r['operacao'])+' · '+escape(str(r['turno']))+'</small></div>' for r in ocorrencias[:5])
     if not radar:
         radar='<div class="cl-empty">'+('Nenhuma ocorrência destacada nas passagens disponíveis.' if registros else 'Aguardando passagens para analisar a operação.')+'</div>'
     esquerda,direita=st.columns([3,2])
