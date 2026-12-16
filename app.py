@@ -948,6 +948,8 @@ elif pagina=='👁️ Visão Atual':
 elif pagina=='🏢 Torre de Controle':
     st.header('🏢 Torre de Controle | ADIMAX')
     st.caption('Visão executiva integrada: CDA 01 Separação, CDA 01 Carregamento, CDA 02 e Estoque. A seleção da aba não restringe acesso.')
+    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
+    from reporting import presenca_por_grupo
     hoje_torre=agora_operacional().date()
     ct1,ct2=st.columns(2)
     inicio_torre=ct1.date_input('Início do período',hoje_torre-timedelta(days=6),key='torre_inicio')
@@ -961,9 +963,7 @@ elif pagina=='🏢 Torre de Controle':
     if base_torre.empty:
         st.info('Nenhuma passagem registrada neste período.')
     else:
-        base_torre=base_torre.sort_values('id').groupby(['data','turno','operacao'],as_index=False).tail(1).copy()
-        base_torre['Data_ciclo']=base_torre.apply(lambda r:data_ciclo_operacional(r['data'],r['turno'],r['operacao']),axis=1)
-        base_torre=base_torre[(base_torre['Data_ciclo']>=inicio_torre)&(base_torre['Data_ciclo']<=fim_torre)].copy()
+        base_torre=passagens_periodo(base_torre,inicio_torre,fim_torre)
         if base_torre.empty:
             st.info('Nenhuma passagem pertence aos ciclos operacionais selecionados.')
         else:
@@ -975,11 +975,12 @@ elif pagina=='🏢 Torre de Controle':
                 +pd.to_numeric(base_torre['atestados'],errors='coerce').fillna(0))
             total_efetivo=base_torre['Efetivo'].sum()
             total_ausencias=base_torre['Ausencias_total'].sum()
-            vagas_ultimas=(base_torre.sort_values('id').groupby(['operacao','turno'],as_index=False).tail(1) if 'vagas_contratacao' in base_torre else pd.DataFrame())
+            vagas_ultimas=(vagas_atuais(base_torre) if 'vagas_contratacao' in base_torre else pd.DataFrame())
             vagas_total=pd.to_numeric(vagas_ultimas['vagas_contratacao'],errors='coerce').fillna(0).sum() if not vagas_ultimas.empty else 0
             k1,k2,k3,k4=st.columns(4)
             k1.metric('Passagens recebidas',len(base_torre))
-            k2.metric('Absenteísmo por passagens',f'{100*total_ausencias/total_efetivo:.2f}%'.replace('.',',') if total_efetivo else '—')
+            percentual_torre=percentual_presenca(base_torre)
+            k2.metric('Absenteísmo por passagens',f'{percentual_torre:.2f}%' if percentual_torre is not None else '-')
             k3.metric('Faltas + atestados',fmt_qtd(total_ausencias))
             k4.metric('Vagas — últimos registros',fmt_qtd(vagas_total))
             st.caption('Absenteísmo calculado por passagens: a mesma pessoa pode aparecer em operações diferentes. Vagas usam o último registro por operação/turno e podem se repetir entre setores; não equivalem a vagas únicas.')
@@ -1019,13 +1020,13 @@ elif pagina=='🏢 Torre de Controle':
             st.markdown('#### 📦 Resultados e análises')
             with st.expander('📊 Detalhes de absenteísmo e turnos',expanded=False):
                 st.markdown('#### Absenteísmo por operação')
-                por_area=base_torre.groupby('operacao',as_index=False).agg(Efetivo=('Efetivo','sum'),Ausencias=('Ausencias_total','sum'),Passagens=('id','count'))
-                por_area['Absenteísmo (%)']=por_area.apply(lambda r:round(100*r['Ausencias']/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
+                por_area=presenca_por_grupo(base_torre,['operacao'])
+
                 quadro(por_area.rename(columns={'operacao':'Operação','Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
                 st.markdown('#### Comparativo de turnos')
-                por_turno_torre=base_torre.groupby(['operacao','turno'],as_index=False).agg(Passagens=('id','count'),Efetivo=('Efetivo','sum'),Ausencias=('Ausencias_total','sum'))
+                por_turno_torre=presenca_por_grupo(base_torre,['operacao','turno'])
                 por_turno_torre['Turno']=por_turno_torre['turno'].apply(nome_turno)
-                por_turno_torre['Absenteísmo (%)']=por_turno_torre.apply(lambda r:round(100*r['Ausencias']/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
+
                 quadro(por_turno_torre[['operacao','Turno','Passagens','Efetivo','Ausencias','Absenteísmo (%)']].rename(columns={'operacao':'Operação','Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
             with st.expander('👥 Rankings de faltas e atestados',expanded=False):
                 st.markdown('#### 👥 Gestão de Pessoas | Logística Geral')
@@ -1090,6 +1091,7 @@ elif pagina=='🏢 Torre de Controle':
                     except Exception:
                         st.info('Os registros nominais ainda não estão disponíveis para consulta. Os totais de ausências permanecem inalterados.')
             st.caption('A ausência de um registro não significa produção zero. A Torre utiliza apenas passagens efetivamente registradas.')
+
 
 elif pagina=='👔 Visão do Supervisor':
     from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
@@ -1474,6 +1476,8 @@ elif pagina=='👔 Visão do Supervisor':
 elif pagina=='📊 Semana':
     st.header('📊 Relatório Semanal | Logística')
     st.caption('Resumo executivo da semana para a coordenação. Indicadores por operação, sem misturar unidades.')
+    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
+    from reporting import presenca_por_grupo
     hoje=agora_operacional().date()
     ini=hoje-timedelta(days=hoje.weekday())
     fim=ini+timedelta(days=6)
@@ -1485,11 +1489,8 @@ elif pagina=='📊 Semana':
         st.stop()
     df=query('SELECT * FROM passagens WHERE excluido_em IS NULL AND data BETWEEN ? AND ? ORDER BY id',
              (str(di-timedelta(days=1)),str(dfim)))
-    if not df.empty:
-        df=df.sort_values('id').groupby(['data','turno','operacao'],as_index=False).tail(1).copy()
-        df['Data_ciclo']=df.apply(lambda r:data_ciclo_operacional(r['data'],r['turno'],r['operacao']),axis=1)
-        df=df[(df['Data_ciclo']>=di)&(df['Data_ciclo']<=dfim)].copy()
-    st.caption('Separação CDA 01: T3 da véspera + T1 + T2. Carregamento CDA 01: T1 + T2 + T3. CDA 02: data do registro. Estoque: escala 2x2.')
+    df=passagens_periodo(df,di,dfim)
+    st.caption('Separação CDA 01: T3 da véspera + T1/T2 da data. CDA 02 e Carregamento: data operacional da turma 2x2, preservando o histórico. Estoque mantém sua escala própria.')
     if df.empty:
         st.info('Não há passagens registradas nos ciclos selecionados.')
     else:
@@ -1505,7 +1506,8 @@ elif pagina=='📊 Semana':
         w1.metric('Passagens registradas',fmt_qtd(len(df)))
         w2.metric('Faltas',fmt_qtd(df['ausencias'].sum()))
         w3.metric('Atestados',fmt_qtd(df['atestados'].sum()))
-        w4.metric('Absenteísmo por passagens',f'{100*ausencias/efetivo:.2f}%'.replace('.',',') if efetivo else '—')
+        percentual_semana=percentual_presenca(df)
+        w4.metric('Absenteísmo por passagens',f'{percentual_semana:.2f}%' if percentual_semana is not None else '-')
         st.caption('Absenteísmo = (faltas + atestados) ÷ efetivo considerado das passagens. Pode haver duplicidade de pessoas entre operações; não equivale necessariamente ao índice oficial de RH.')
         st.markdown('#### 🧭 Leitura gerencial da semana')
         st.caption('Síntese automática baseada nas passagens recebidas. Não substitui validação dos líderes nem dados oficiais de RH.')
@@ -1561,11 +1563,12 @@ elif pagina=='📊 Semana':
                 turnos['Absenteísmo (%)']=turnos.apply(lambda r:round(100*r['Ausencias']/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
                 quadro(turnos[['Turno','Passagens','Efetivo','Ausencias','Absenteísmo (%)']].rename(columns={'Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
         st.markdown('#### 👥 Pessoas e quadro')
-        quadro=df.groupby('operacao',as_index=False).agg(Passagens=('id','count'),Efetivo=('Efetivo_abs','sum'),Faltas=('ausencias','sum'),Atestados=('atestados','sum'))
-        quadro['Absenteísmo (%)']=quadro.apply(lambda r:round(100*(r['Faltas']+r['Atestados'])/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
-        quadro(quadro.rename(columns={'operacao':'Operação'}),hide_index=True,use_container_width=True)
+        pessoas_semana=df.rename(columns={'Efetivo_abs':'Efetivo','Ausencias_abs':'Ausencias_total'})
+        pessoas_semana=presenca_por_grupo(pessoas_semana,['operacao'])
+
+        quadro(pessoas_semana.rename(columns={'operacao':'Operação'}),hide_index=True,use_container_width=True)
         if 'vagas_contratacao' in df.columns:
-            vagas=df.sort_values('id').groupby(['operacao','turno'],as_index=False).tail(1)
+            vagas=vagas_atuais(df)
             st.markdown('##### Últimas vagas informadas por operação e turno')
             quadro(vagas[['operacao','turno','vagas_contratacao']].rename(columns={'operacao':'Operação','turno':'Turno','vagas_contratacao':'Vagas abertas'}),hide_index=True,use_container_width=True)
             st.caption('Vagas não são somadas entre dias: exibimos o último valor informado por operação e turno.')
@@ -1577,17 +1580,37 @@ elif pagina=='📊 Semana':
             quadro(atencao[['Data_ciclo','operacao','turno','status','ofensor']].rename(columns={'Data_ciclo':'Data do ciclo','operacao':'Operação','turno':'Turno','status':'Status','ofensor':'Ofensor'}),hide_index=True,use_container_width=True)
         st.caption('Passagens ausentes não são interpretadas como zero. Os resultados dependem dos dados informados pelos líderes.')
 
+
 elif pagina=='🕘 Histórico':
     st.header('🕘 Histórico')
     if 'historico_salvo' in st.session_state:
         st.success(st.session_state.pop('historico_salvo'))
-    df=query('SELECT id,data,turno,operacao,responsavel,status,cargas_realizadas,toneladas_realizadas,veiculos_carregados,veiculos_pendentes,absenteismo,ofensor,observacoes,criado_em FROM passagens WHERE excluido_em IS NULL ORDER BY id DESC')
+    from central_home import OPERACOES
+    h1,h2,h3=st.columns(3)
+    periodo_historico=h1.selectbox('Período da consulta',['Últimos 30 dias','Últimos 90 dias','Todo o histórico'],key='hist_periodo')
+    operacao_historico=h2.selectbox('Operação',['Todas']+list(OPERACOES),key='hist_operacao')
+    turnos_historico=['T1','T2','T3','A','B','C','D','2X2 1A','2X2 1B','2X2 2A','2X2 2B']
+    turma_historico=h3.selectbox('Turma / turno',['Todos']+turnos_historico,format_func=lambda x:x if x=='Todos' else nome_turno(x),key='hist_turma')
+    condicoes=['excluido_em IS NULL']
+    parametros=[]
+    if periodo_historico!='Todo o histórico':
+        dias_historico=30 if periodo_historico=='Últimos 30 dias' else 90
+        condicoes.append('data>=?')
+        parametros.append(str(agora_operacional().date()-timedelta(days=dias_historico-1)))
+    if operacao_historico!='Todas':
+        condicoes.append('operacao=?')
+        parametros.append(operacao_historico)
+    if turma_historico!='Todos':
+        condicoes.append('turno=?')
+        parametros.append(turma_historico)
+    df=query('SELECT id,data,turno,operacao,responsavel,status,cargas_realizadas,toneladas_realizadas,veiculos_carregados,veiculos_pendentes,absenteismo,ofensor,observacoes,criado_em FROM passagens WHERE '+' AND '.join(condicoes)+' ORDER BY id DESC',tuple(parametros))
     if df.empty: st.info('Sem registros.')
     else:
         df_exibir=df.copy()
         df_exibir['toneladas_realizadas']=df_exibir['toneladas_realizadas'].apply(em_toneladas)
         df_exibir['cargas_realizadas']=df_exibir.apply(lambda r: r['veiculos_carregados'] if r['operacao']=='CDA 01 - Carregamento' else r['cargas_realizadas'],axis=1)
         if 'turno' in df_exibir.columns: df_exibir['turno']=df_exibir['turno'].apply(nome_turno)
+        df_exibir['responsavel']=df_exibir['responsavel'].apply(nome_lider)
         df_exibir=df_exibir.rename(columns={'data':'Data operacional','criado_em':'Registrado em (data/hora)'})
         st.caption('A data operacional identifica o dia do turno. Registrado em mostra o instante de gravação; horários antigos foram mantidos como armazenados, sem reinterpretar o fuso ou corrigir datas automaticamente.')
         quadro(df_exibir,use_container_width=True,hide_index=True)
