@@ -83,7 +83,8 @@ def mostrar_central(st, query, agora, abrir_nova):
             adicional=f'{peso(parte):,.1f} t'.replace(',', 'X').replace('.', ',').replace('X','.') if operacao.startswith('CDA 01') else '—'
         linhas.append(f'<tr><td>{escape(nome)}</td><td>{escape(resultado)}</td><td>{escape(adicional)}</td><td><span class="cl-badge {cor}">{status}</span></td></tr>')
     ocorrencias=[r for r in registros if r in atencao or r in criticos or str(r.get('ofensor') or '').strip() not in ('','Sem ofensor')]
-    radar=''.join('<div class="cl-radar"><b>'+('🔴 ' if r in criticos else '⚠ ')+escape(str(r.get('ofensor')) if str(r.get('ofensor') or '') not in ('','Sem ofensor') else str(r.get('observacoes') or 'Operação em atenção')[:150])+'</b><small>'+escape(r['operacao'])+' · '+escape(str(r['turno']))+'</small></div>' for r in ocorrencias[:5])
+    ocorrencias.sort(key=lambda r:(r not in criticos,str(r.get('ofensor') or '') in ('','Sem ofensor')))
+    radar=''.join('<div class="cl-radar"><b>'+('🔴 ' if r in criticos else '⚠ ')+escape(str(r.get('ofensor')) if str(r.get('ofensor') or '') not in ('','Sem ofensor') else str(r.get('observacoes') or 'Operação em atenção')[:80])+'</b><small>'+escape(r['operacao'])+' · '+escape(str(r['turno']))+'</small></div>' for r in ocorrencias[:3])
     if not radar:
         radar='<div class="cl-empty">'+('Nenhuma ocorrência destacada nas passagens disponíveis.' if registros else 'Aguardando passagens para analisar a operação.')+'</div>'
     esquerda,direita=st.columns([3,2])
