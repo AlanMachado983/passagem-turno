@@ -76,8 +76,8 @@ def mostrar_central(st, query, agora, abrir_nova):
         status='Crítico' if any(r in criticos for r in parte) else 'Atenção' if any(r in atencao for r in parte) else 'Normal'
         cor='danger' if status=='Crítico' else 'warn' if status=='Atenção' else ''
         if operacao=='Estoque':
-            resultado=f"{total(parte,'recebimento_producao_paletes'):g} recebidos"
-            adicional=f"{total(parte,'abastecimento_picking_paletes'):g} abastecidos"
+            resultado=f"{total(parte,'recebimento_producao_paletes'):g} paletes recebidos"
+            adicional=f"{total(parte,'abastecimento_picking_paletes'):g} paletes abastecidos"
         else:
             campo,unidade=('veiculos_carregados','veículos') if operacao=='CDA 01 - Carregamento' else ('cargas_realizadas','cargas')
             resultado=f'{total(parte,campo):g} {unidade}'
