@@ -1,10 +1,16 @@
 import unittest
 from datetime import date
 import pandas as pd
-from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
+from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca, serie_cronologica
 
 
 class SupervisorTests(unittest.TestCase):
+    def test_graph_across_months_uses_real_dates(self):
+        dados=pd.DataFrame([dict(data='2026-12-01',cargas=2),dict(data='2026-11-30',cargas=1),dict(data='2026-12-01',cargas=3)])
+        serie=serie_cronologica(dados,'data',['cargas'])
+        self.assertEqual(serie.index.strftime('%Y-%m-%d').tolist(),['2026-11-30','2026-12-01'])
+        self.assertEqual(serie['cargas'].tolist(),[1,5])
+
     def test_separacao_ciclo_e_ultima_versao(self):
         dados=pd.DataFrame([
             dict(id=1,data='2026-12-15',operacao='CDA 01 - Separação',turno='T3'),

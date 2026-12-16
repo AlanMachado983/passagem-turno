@@ -22,3 +22,10 @@ def vagas_atuais(dados):
 
 def percentual_presenca(dados):
     return absenteismo(dados.fillna(0).to_dict('records'))
+
+
+def serie_cronologica(dados, campo_data, campos):
+    import pandas as pd
+    serie=dados.copy()
+    serie[campo_data]=pd.to_datetime(serie[campo_data])
+    return serie.groupby(campo_data)[campos].sum().sort_index()

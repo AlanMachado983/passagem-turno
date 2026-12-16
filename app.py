@@ -948,7 +948,7 @@ elif pagina=='👁️ Visão Atual':
 elif pagina=='🏢 Torre de Controle':
     st.header('🏢 Torre de Controle | ADIMAX')
     st.caption('Visão executiva integrada: CDA 01 Separação, CDA 01 Carregamento, CDA 02 e Estoque. A seleção da aba não restringe acesso.')
-    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
+    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca, serie_cronologica
     from reporting import presenca_por_grupo
     hoje_torre=agora_operacional().date()
     ct1,ct2=st.columns(2)
@@ -1094,7 +1094,7 @@ elif pagina=='🏢 Torre de Controle':
 
 
 elif pagina=='👔 Visão do Supervisor':
-    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
+    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca, serie_cronologica
     from central_design import painel
     st.header('Visão do Supervisor')
     st.caption('Acompanhe somente as informações da sua operação. A seleção do nome é um filtro de visualização, não uma autenticação.')
@@ -1237,7 +1237,10 @@ elif pagina=='👔 Visão do Supervisor':
             c.metric('Paletes abastecidos',f"{dados['abastecimento_picking_paletes'].sum():g}")
         else:
             b.metric('Veículos carregados' if op=='CDA 01 - Carregamento' else 'Cargas',f"{dados['Movimentos'].sum():g}")
-            c.metric('Toneladas',fmt_t(dados['Volume_t'].sum()))
+            if op=='CDA 02':
+                c.metric('Paletes / UZs',fmt_qtd(dados['uz_paletes'].sum()))
+            else:
+                c.metric('Toneladas',fmt_t(dados['Volume_t'].sum()))
         percentual=percentual_presenca(dados)
         d.metric('Absenteísmo',f'{percentual:.1f}%' if percentual is not None else '-')
         st.markdown('#### 👥 Efetivo e absenteísmo')
@@ -1391,10 +1394,10 @@ elif pagina=='👔 Visão do Supervisor':
                         .sort_values('data'))
                     evolucao_conf['Dia']=pd.to_datetime(evolucao_conf['data']).dt.strftime('%d/%m')
                     st.markdown('**Cargas conferidas por dia**')
-                    st.line_chart(evolucao_conf.set_index('Dia')[['Cargas']],use_container_width=True)
+                    st.line_chart(serie_cronologica(evolucao_conf,'data',['Cargas','UZs','Erros'])[['Cargas']],use_container_width=True)
                     with st.expander('Ver UZs, divergências e comparativo por turno',expanded=False):
-                        st.line_chart(evolucao_conf.set_index('Dia')[['UZs']],use_container_width=True)
-                        st.bar_chart(evolucao_conf.set_index('Dia')[['Erros']],use_container_width=True)
+                        st.line_chart(serie_cronologica(evolucao_conf,'data',['Cargas','UZs','Erros'])[['UZs']],use_container_width=True)
+                        st.bar_chart(serie_cronologica(evolucao_conf,'data',['Cargas','UZs','Erros'])[['Erros']],use_container_width=True)
                         por_turno_conf=(historico_conf.groupby('turno',as_index=False)
                             .agg(Cargas=('conf_cargas_conferidas','sum'),UZs=('conf_uzs_conferidas','sum'),
                                  Erros=('conf_erros','sum'),Total_cargas=('conf_total_cargas','sum')))
@@ -1427,8 +1430,12 @@ elif pagina=='👔 Visão do Supervisor':
             evol=dados.groupby('Data_ciclo',as_index=True)[['recebimento_producao_paletes','abastecimento_picking_paletes']].sum()
             st.line_chart(evol)
         else:
-            evol=dados.groupby('Data_ciclo',as_index=True)[['Volume_t','Movimentos']].sum()
-            st.line_chart(evol)
+            evol=serie_cronologica(dados,'Data_ciclo',['Volume_t','Movimentos','uz_paletes'])
+            st.line_chart(evol[['Movimentos']],y_label='Cargas' if op!='CDA 01 - Carregamento' else 'Veiculos carregados')
+            if op=='CDA 02':
+                st.line_chart(evol[['uz_paletes']],y_label='Paletes / UZs')
+            else:
+                st.line_chart(evol[['Volume_t']],y_label='Toneladas')
         st.markdown('#### Resultado por turno')
         if op=='Estoque':
             st.caption('No Estoque, recebimento da produção e abastecimento do picking são volumes diferentes. Valores em toneladas calculados a partir dos kg registrados.')
@@ -1476,7 +1483,7 @@ elif pagina=='👔 Visão do Supervisor':
 elif pagina=='📊 Semana':
     st.header('📊 Relatório Semanal | Logística')
     st.caption('Resumo executivo da semana para a coordenação. Indicadores por operação, sem misturar unidades.')
-    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca
+    from supervisor_panel import passagens_periodo, vagas_atuais, percentual_presenca, serie_cronologica
     from reporting import presenca_por_grupo
     hoje=agora_operacional().date()
     ini=hoje-timedelta(days=hoje.weekday())
