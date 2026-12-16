@@ -1,3 +1,5 @@
+from operational_rules import quadro_passagens_2x2
+from operational_rules import turnos_edicao, turnos_painel, presenca
 import os
 from pathlib import Path
 from datetime import datetime, date, timedelta
@@ -117,7 +119,7 @@ def consultar_fluxo_transbordos(data_ref, turno_ref):
     for item in registros:
         tipo=str(item.get('tipo') or '').strip()
         if (str(item.get('data_operacional'))!=str(data_ref)
-            or str(item.get('turno'))!=str(turno_ref)
+            or (turno_ref!='Todos' and str(item.get('turno'))!=str(turno_ref))
             or tipo not in resultado or item.get('excluido_em')):
             continue
         resultado[tipo]['viagens']+=1
@@ -125,7 +127,7 @@ def consultar_fluxo_transbordos(data_ref, turno_ref):
         cargas=item.get('transbordo_cargas') or []
         resultado['detalhes'].append({
             'Data':str(item.get('data_operacional') or ''),
-            'Turno':nome_turno(turno_ref),
+            'Turno':nome_turno(item.get('turno')),
             'ID viagem':str(item.get('id') or ''),
             'Movimentação':tipo,
             'Origem':str(item.get('setor') or '') if tipo=='Recebimento' else 'CDA 02',
@@ -372,8 +374,8 @@ def editar_historico(df):
         with st.form(f'editar_passagem_{rid}'):
             st.markdown(f"**{op} — {nome_turno(original['turno'])} — ID {rid}**")
             nova_data=st.date_input('Data operacional',date.fromisoformat(str(original['data'])[:10]))
-            turnos=['T1','T2','T3'] if op!='Estoque' else ['2X2 1A','2X2 1B','2X2 2A','2X2 2B']
-            if original['turno'] not in turnos: turnos.append(original['turno'])
+            from operational_rules import turnos_edicao
+            turnos=turnos_edicao(op, original['turno'])
             novo_turno=st.selectbox('Turno',turnos,index=turnos.index(original['turno']),format_func=nome_turno)
             responsavel=st.text_input('Líder',value=original.get('responsavel') or '')
             ofensor=st.text_input('Ofensor',value=original.get('ofensor') or 'Sem ofensor')
@@ -396,7 +398,12 @@ def editar_historico(df):
             efetivo_corr=max(0,hc_corr-ferias_corr-afast_corr-folgas_corr)
             presentes_corr=max(0,efetivo_corr-faltas_corr-atestados_corr)
             abs_corr=round(100*(faltas_corr+atestados_corr)/efetivo_corr,2) if efetivo_corr else 0.0
-            st.info(f'Efetivo considerado: {efetivo_corr} | Presentes: {presentes_corr} | Absenteísmo: {abs_corr:.1f}%')
+            try:
+                presenca(hc_corr, ferias_corr, afast_corr, folgas_corr, faltas_corr, atestados_corr)
+            except ValueError as erro_presenca:
+                st.error(str(erro_presenca))
+            else:
+                st.info(f'Efetivo considerado: {efetivo_corr} | Presentes: {presentes_corr} | Absenteísmo: {abs_corr:.1f}%')
             alteracoes.update(headcount=hc_corr,ferias=ferias_corr,afastamentos=afast_corr,
                               folgas=folgas_corr,atestados=atestados_corr,ausencias=faltas_corr,presentes=presentes_corr,absenteismo=abs_corr)
             if op=='CDA 01 - Separação':
@@ -594,10 +601,11 @@ elif pagina=='🎯 Planejado do Dia':
     if not abs_dia.empty:
         abs_dia=abs_dia[abs_dia.apply(lambda r:data_ciclo_operacional(r['data'],r['turno'],r['operacao'])==d,axis=1)].copy()
     hc_geral=0.0; aus_geral=0.0
-    abs_turnos={t:(None,0.0,0.0) for t in ['T1','T2','T3']}
+    turnos_abs=turnos_painel(data_painel, abs_dia['turno'].dropna().unique().tolist() if not abs_dia.empty else [])
+    abs_turnos={t:(None,0.0,0.0) for t in turnos_abs}
     if not abs_dia.empty:
         base_abs=abs_dia.sort_values('id').groupby(['turno','operacao'],as_index=False).tail(1)
-        for t in ['T1','T2','T3']:
+        for t in turnos_abs:
             rt=base_abs[base_abs.turno==t]
             if not rt.empty:
                 hc=float((rt.headcount-rt.ferias-rt.afastamentos-rt.folgas).clip(lower=0).sum())
@@ -609,14 +617,15 @@ elif pagina=='🎯 Planejado do Dia':
     abs_geral=(aus_geral/hc_geral*100) if hc_geral else 0.0
 
     st.markdown('### 👥 Absenteísmo do Dia')
-    a1,a2,a3,a4=st.columns(4)
-    a1.metric('Geral do dia',f'{abs_geral:.1f}%' if hc_geral else 'Aguardando')
-    for col,t in zip([a2,a3,a4],['T3','T1','T2']):
-        p,au,hc=abs_turnos[t]
-        if p is None:
-            col.metric(nome_turno(t),'Aguardando passagem')
-        else:
-            col.metric(nome_turno(t),f'{p:.1f}%',f'{au:g} ausências | HC {hc:g}')
+    st.metric('Geral do dia',f'{abs_geral:.1f}%' if hc_geral else 'Aguardando')
+    for inicio_cartoes in range(0, len(turnos_abs), 3):
+        grupo=turnos_abs[inicio_cartoes:inicio_cartoes+3]
+        for col,t in zip(st.columns(len(grupo)),grupo):
+            p,au,hc=abs_turnos[t]
+            if p is None:
+                col.metric(nome_turno(t),'Aguardando passagem')
+            else:
+                col.metric(nome_turno(t),f'{p:.1f}%',f'{au:g} ausências | HC {hc:g}')
     st.caption(f'Total consolidado: {aus_geral:g} ausências | Headcount {hc_geral:g}' if hc_geral else 'Ainda não há efetivo lançado para o dia.')
     st.markdown('---')
 
@@ -649,8 +658,9 @@ elif pagina=='🎯 Planejado do Dia':
     c3.metric('Toneladas carregadas (informativo)',f'{ton_car:.1f} t')
     st.metric('Atingimento veículos',f'{pct(cargas_car,plan_car_qtd):.1f}%' if plan_car_qtd else '—')
     st.markdown('#### Realizado por turno — Carregamento')
-    cols=st.columns(3)
-    for col,t in zip(cols,['T1','T2','T3']):
+    turnos_car=turnos_painel(data_painel, car['turno'].dropna().unique().tolist() if not car.empty else [], incluir_5x2=False)
+    cols=st.columns(len(turnos_car))
+    for col,t in zip(cols,turnos_car):
         n=0.0; peso=0.0
         if not car.empty and not car[car.turno==t].empty:
             r=car[car.turno==t].iloc[-1]; n=float(r.veiculos_carregados); peso=em_toneladas(r.toneladas_realizadas)
@@ -683,26 +693,35 @@ elif pagina=='🎯 Planejado do Dia':
 elif pagina=='📝 Nova Passagem':
     st.header('📝 Nova passagem')
     st.caption('Selecione o líder para preencher automaticamente a área, o responsável e o turno.')
-    resp=st.selectbox('👤 Líder',options=list(LIDERES),index=None,placeholder='Selecione seu nome')
+    from operational_rules import liderancas_para_data
+    instante_formulario=agora_operacional()
+    data_padrao=instante_formulario.date()-timedelta(days=instante_formulario.hour<6)
+    data_reg=st.date_input('Data operacional da passagem',value=data_padrao,
+                           help='Selecione a data de início do turno, inclusive para passagens antigas.')
+    lideres_data=liderancas_para_data(data_reg,LIDERES)
+    resp=st.selectbox('Líder',options=list(lideres_data),index=None,placeholder='Selecione seu nome')
     if not resp:
         st.info('Selecione o líder para iniciar a passagem de turno.')
         st.stop()
-    area,supervisor,turno=LIDERES[resp]
+    configuracao_lider=lideres_data[resp]
+    area=configuracao_lider['area']
+    supervisor=configuracao_lider['supervisor']
+    turno=configuracao_lider['turno']
     turno_nome=nome_turno(turno) if turno in ('T1','T2','T3') else turno
     a,b,c=st.columns(3)
     a.text_input('Área',value=area,disabled=True)
     b.text_input('Turno',value=turno_nome,disabled=True)
     c.text_input('Responsável',value=supervisor,disabled=True)
-    instante_formulario=agora_operacional()
-    data_sugerida=sugerir_data_operacional(turno,instante_formulario)
-    data_reg=data_sugerida
+    # A data escolhida acima define a vigência; não reclassificar passagens antigas.
     dias_semana_pt=('segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado','domingo')
     data_extenso=f'{dias_semana_pt[data_reg.weekday()]}, {data_reg.strftime("%d/%m/%Y")}'
     st.info(f'📅 **DATA OPERACIONAL: {data_extenso}** | **{turno_nome}** | {area}')
-    st.caption('Data automática conforme o início do turno. O horário real de registro é salvo separadamente.')
+    st.caption('A data operacional define a escala e a liderança vigentes. O horário real de registro é salvo separadamente.')
     data_confirmada=True
     # Permissões operacionais por líder; a área e o turno permanecem automáticos.
-    if area=='CDA 01':
+    if configuracao_lider.get('operacao'):
+        operacao=configuracao_lider['operacao']
+    elif area=='CDA 01':
         if resp in ('ALISON RIBEIRO DE OLIVEIRA','ANDERSON DE MELO ALMEIDA'):
             operacao=st.selectbox('Operação autorizada',['CDA 01 - Separação','CDA 01 - Carregamento'])
         elif resp in ('BRUNO RICARDO DE OLIVEIRA MELO','WESLEY VITOR RODRIGUES'):
@@ -726,7 +745,19 @@ elif pagina=='📝 Nova Passagem':
             if nome.strip():
                 aus_det.append((categoria,nome.strip()))
     h1,h2=st.columns(2)
-    hc=int(h1.number_input('Headcount previsto do turno',min_value=0,step=1))
+    from headcount_store import ler_headcount
+    try:
+        hc_configurado=ler_headcount(conn, operacao, turno, data_reg)
+    except Exception:
+        st.error('Não foi possível validar o headcount configurado. Verifique a configuração antes de continuar.')
+        st.stop()
+    if hc_configurado is None:
+        h1.caption('Sem headcount validado para esta equipe/data; preenchimento manual provisório.')
+        hc=int(h1.number_input('Headcount previsto do turno',min_value=0,step=1))
+    else:
+        hc=hc_configurado
+        h1.number_input('Headcount previsto do turno',min_value=0,value=hc,step=1,disabled=True)
+        h1.caption('Headcount validado por vigência.')
     ferias=int(h2.number_input('Férias (não contam como falta)',min_value=0,step=1))
     campos_nomes(h2,'Férias',ferias)
     h3,h4=st.columns(2)
@@ -739,6 +770,11 @@ elif pagina=='📝 Nova Passagem':
     campos_nomes(h5,'Folgas',folgas)
     atestados=int(h6.number_input('Atestados médicos',min_value=0,step=1))
     campos_nomes(h6,'Atestados',atestados)
+    try:
+        presenca(hc, ferias, afastamentos, folgas, aus, atestados)
+    except ValueError as erro_presenca:
+        st.error(str(erro_presenca))
+        st.stop()
     efetivo=max(hc-ferias-afastamentos-folgas,0)
     presentes=max(efetivo-aus-atestados,0)
     vagas_contratacao=int(st.number_input('Vagas para contratação',min_value=0,step=1,help='Informe quantas vagas estão abertas neste turno. Não altera o cálculo do absenteísmo.'))
@@ -768,7 +804,7 @@ elif pagina=='📝 Nova Passagem':
     conf_tc=conf_tu=conf_er=conf_cc=conf_uc=None
     st.subheader('📦 Resultado do turno')
     if operacao=='CDA 01 - Separação':
-        pc=0.0; pt=scalar_plan(data_reg,'DIA',operacao,'Toneladas')
+        pc=0.0; pt=0.0
         if pt>=10000: pt=pt/1000.0
         st.caption('Padrão: toneladas (t). Valores antigos lançados em kg são convertidos para exibição; confirme sempre a unidade informada.')
         st.markdown('#### 🛒 Varejo')
@@ -785,7 +821,6 @@ elif pagina=='📝 Nova Passagem':
         t1,t2=st.columns(2)
         t1.metric('Total operações separadas',f'{cargas:g}')
         t2.metric('Total separado no turno',fmt_t(ton))
-        st.info(f'Planejado diário da Separação: {pt:.1f} t' if pt else 'Planejamento diário ainda não cadastrado.')
         st.markdown('#### ⏳ Cargas aguardando / P&D')
         p1,p2=st.columns(2)
         cargas_aguardando_caixas=int(p1.number_input('Cargas aguardando caixas do CDA 02',min_value=0,step=1,key='sep_aguardando_caixas'))
@@ -803,9 +838,8 @@ elif pagina=='📝 Nova Passagem':
     elif operacao=='CDA 02':
         diferencas_entre_pisos=st.number_input('Diferenças entre pisos (cargas)',value=0,step=1,format='%d',help='Digite positivo ou negativo. Ex.: +5 ou -4.',key='diferencas_entre_pisos')
         st.caption(f'Valor informado: {diferencas_entre_pisos:+d} cargas. Convenção do placar: positivo = CDA 01 à frente; negativo = CDA 02 à frente; zero = empatados.')
-        pc=scalar_plan(data_reg,turno,operacao,'Cargas'); pp=scalar_plan(data_reg,turno,operacao,'Paletes/UZs')
+        pc=pp=0.0
         x,y,z=st.columns(3); cargas=x.number_input('Cargas separadas',min_value=0.0,step=1.0); uz=y.number_input('Paletes / UZs separados',min_value=0.0,step=1.0); pd_e=z.number_input('P&D Espera',min_value=0.0,step=1.0)
-        st.info(f'Planejado: {pc:g} cargas | {pp:g} paletes/UZs')
         st.markdown('**Transbordos (paletes)**')
         st.caption('Automático: soma recebimentos e carregamentos por setor, na data e turno selecionados.')
         setores_trans=['Ensaque','Úmidos','Biscoito','Expedição','Estoque','Fornecedores','Outros']
@@ -877,13 +911,17 @@ elif pagina=='📝 Nova Passagem':
         pal_est=receb_pal
         st.caption('Os indicadores principais do Estoque alimentarão o resumo semanal por turno.')
 
-    gc=cargas-pc if pc else 0; real_ton=(ton if operacao in ['CDA 01 - Separação','CDA 01 - Carregamento'] else ton_est); gt=real_ton-pt if pt else 0; gv=vc-pv if pv else 0
-    ac=pct(cargas,pc); at=pct(real_ton,pt); av=pct(vc,pv)
-    st.subheader('🎯 Planejado × Realizado')
+    pc=pt=pv=gc=gt=gv=ac=at=av=0.0
+    real_ton=ton if operacao in ('CDA 01 - Separação','CDA 01 - Carregamento') else ton_est
+    st.subheader('Resultados registrados')
     k1,k2,k3=st.columns(3)
-    if operacao in ['CDA 01 - Separação','CDA 02']: k1.metric('Cargas',f'{cargas:g}',f'{gc:+g} vs planejado' if pc else 'Sem planejado'); k2.metric('Atingimento cargas',f'{ac:.1f}%' if pc else '—')
-    if operacao in ['CDA 01 - Separação','CDA 01 - Carregamento','Estoque']: k3.metric('Atingimento toneladas',f'{at:.1f}%' if pt else '—')
-    if operacao=='CDA 01 - Carregamento': k1.metric('Cargas carregadas',f'{vc:g}'); k2.metric('Toneladas carregadas',f'{em_toneladas(ton):.1f} t'); k3.metric('Para o próximo turno',f'{vp:g} cargas')
+    if operacao in ('CDA 01 - Separação','CDA 02'):
+        k1.metric('Cargas',f'{cargas:g}')
+    if operacao in ('CDA 01 - Separação','CDA 01 - Carregamento','Estoque'):
+        k2.metric('Toneladas',f'{em_toneladas(real_ton):.1f} t')
+    if operacao=='CDA 01 - Carregamento':
+        k1.metric('Cargas carregadas',f'{vc:g}')
+        k3.metric('Para o próximo turno',f'{vp:g} cargas')
 
     st.subheader('⚠️ Fechamento')
     of=st.selectbox('Principal ofensor',['Sem ofensor','Falta de produto/estoque','Mão de obra','Sistema/Integração','WMS/Körber','Atraso/ausência de veículo','Equipamento','Qualidade','Retrabalho','Operacional','Outro'])
@@ -966,7 +1004,7 @@ elif pagina=='📝 Nova Passagem':
 
 elif pagina=='👁️ Visão Atual':
     st.header('👁️ Visão atual')
-    st.caption('Separação CDA 01: T3 da véspera + T1 + T2. Carregamento CDA 01 e CDA 02: T1 + T2 + T3 da data. Estoque: 2x2.')
+    st.caption('Separação CDA 01: T3 da véspera + T1 + T2. Carregamento CDA 01 e CDA 02: turma e data operacional registradas, incluindo o histórico T1/T2/T3. Estoque: 2x2.')
     df=query('SELECT * FROM passagens WHERE excluido_em IS NULL ORDER BY id DESC')
     if df.empty: st.info('Ainda não existem passagens salvas.')
     else:
@@ -1080,7 +1118,8 @@ elif pagina=='🏢 Torre de Controle':
                 st.caption('Ranking nominal de faltas e atestados registrados pelos líderes. Uso gerencial restrito e sem classificação automática de desempenho.')
                 areas_pessoas=sorted(base_torre['operacao'].dropna().unique().tolist())
                 filtro_areas=st.multiselect('Operações para o ranking',areas_pessoas,default=areas_pessoas,key='torre_filtro_areas_pessoas')
-                filtro_turnos=st.multiselect('Turnos para o ranking',['T1','T2','T3'],default=['T1','T2','T3'],format_func=nome_turno,key='torre_filtro_turnos_pessoas')
+                turnos_pessoas=sorted(base_torre['turno'].dropna().astype(str).unique().tolist())
+                filtro_turnos=st.multiselect('Turnos para o ranking',turnos_pessoas,default=turnos_pessoas,format_func=nome_turno,key='torre_filtro_turnos_pessoas')
                 dados_pessoas=base_torre[base_torre['operacao'].isin(filtro_areas)&base_torre['turno'].isin(filtro_turnos)].copy()
                 if dados_pessoas.empty:
                     st.info('Nenhuma passagem corresponde aos filtros de pessoas.')
@@ -1161,7 +1200,9 @@ elif pagina=='👔 Visão do Supervisor':
     if di>dfim:
         st.warning('A data inicial deve ser anterior ou igual à data final.')
         st.stop()
-    turnos_disponiveis=['T1','T2','T3'] if op!='Estoque' else ['2X2 1A','2X2 1B','2X2 2A','2X2 2B']
+    from headcount_ui import mostrar_configuracao_headcount
+    mostrar_configuracao_headcount(st, conn, op, hoje)
+    turnos_disponiveis=turnos_edicao(op)
     turno_filtro=st.selectbox('Filtrar turno',['Todos os turnos']+turnos_disponiveis,format_func=lambda x: nome_turno(x) if x!='Todos os turnos' else x,key='sup_turno')
     if turno_filtro=='Todos os turnos':
         dados=query('SELECT * FROM passagens WHERE excluido_em IS NULL AND operacao=? AND data BETWEEN ? AND ? ORDER BY id DESC',(op,str(di-timedelta(days=1)) if op=='CDA 01 - Separação' else str(di),str(dfim)))
@@ -1170,7 +1211,15 @@ elif pagina=='👔 Visão do Supervisor':
     if op!='Estoque' and not dados.empty:
         dados['Data_ciclo']=dados.apply(lambda r:data_ciclo_operacional(r['data'],r['turno'],r['operacao']),axis=1)
         dados=dados[(dados['Data_ciclo']>=di)&(dados['Data_ciclo']<=dfim)].copy()
-        st.caption('Separação CDA 01: T3 da véspera + T1 + T2. Carregamento CDA 01 e CDA 02: T1 + T2 + T3 da data. Estoque: 2x2.')
+        st.caption('Separação CDA 01: T3 da véspera + T1 + T2. Carregamento CDA 01 e CDA 02: data operacional da turma, preservando o histórico T1/T2/T3. Estoque: 2x2.')
+    registros_data_final=dados[dados['data'].astype(str).str[:10]==dfim.isoformat()]['turno'].tolist() if not dados.empty else []
+    quadro_2x2=quadro_passagens_2x2(dfim, op, registros_data_final, agora_operacional())
+    if turno_filtro!='Todos os turnos':
+        quadro_2x2=[linha for linha in quadro_2x2 if linha['Turma']==turno_filtro]
+    if quadro_2x2:
+        st.markdown('#### Situação das passagens 2x2')
+        st.caption('Data operacional: '+dfim.strftime('%d/%m/%Y')+' · considera o filtro de turno selecionado.')
+        st.dataframe(pd.DataFrame(quadro_2x2), hide_index=True, use_container_width=True)
     if op=='CDA 02':
         st.markdown('#### 🚛 Transbordos — Recebimento e Carregamento')
         st.caption('Dados consultados diretamente do aplicativo de Transbordos, respeitando data e turno. Independem do preenchimento da passagem.')
@@ -1182,7 +1231,7 @@ elif pagina=='👔 Visão do Supervisor':
             erros_consulta=0
             detalhe_fluxo=[]
             viagens_detalhadas=[]
-            turnos_api=['T1','T2','T3'] if turno_filtro=='Todos os turnos' else [turno_filtro]
+            turnos_api=['Todos'] if turno_filtro=='Todos os turnos' else [turno_filtro]
             for dia in pd.date_range(di,dfim):
                 for turno_api in turnos_api:
                     try:
@@ -1196,8 +1245,8 @@ elif pagina=='👔 Visão do Supervisor':
                     except Exception:
                         erros_consulta+=1
             if erros_consulta:
-                st.warning(f'Não foi possível consultar {erros_consulta} combinação(ões) de data e turno no aplicativo de Transbordos. Os totais abaixo são parciais.')
-            if detalhe_fluxo:
+                st.warning(f'Não foi possível consultar {erros_consulta} combinação(ões) de data e turno no aplicativo de Transbordos. O consolidado de transbordos não será exibido até a consulta ficar completa.')
+            if detalhe_fluxo and not erros_consulta:
                 st.markdown('##### 📦 Paletes movimentados por setor')
                 setores_resumo=['Ensaque','Úmidos','Biscoito','Expedição','Estoque','Fornecedores','Outros']
                 totais_setor={nome:0 for nome in setores_resumo}
@@ -1237,7 +1286,7 @@ elif pagina=='👔 Visão do Supervisor':
             st.info('Ainda não há diferenças entre pisos informadas.')
         else:
             dif_pisos['Data']=pd.to_datetime(dif_pisos['data'])
-            ordem_turnos={'T1':0,'T2':1,'T3':2}
+            ordem_turnos={'T1':0,'A':0,'C':0,'T2':1,'B':2,'D':2,'T3':3}
             dif_pisos['ordem']=dif_pisos['turno'].map(ordem_turnos).fillna(9)
             dif_pisos=dif_pisos.sort_values(['Data','ordem','id'])
             ultimo=dif_pisos.iloc[-1]
@@ -1745,7 +1794,7 @@ elif pagina=='🕘 Histórico':
 
 else:
     st.header('🖨️ Passagem consolidada para impressão')
-    a,b=st.columns(2); d=a.date_input('Data',agora_operacional().date()); t=b.selectbox('Turno',['T1','T2','T3'])
+    a,b=st.columns(2); d=a.date_input('Data',agora_operacional().date()); t=b.selectbox('Turno',turnos_edicao('CDA 02'))
     df=query('SELECT * FROM passagens WHERE excluido_em IS NULL AND data=? AND turno=? ORDER BY operacao',(str(d),t))
     if df.empty: st.info('Não há registros para esta data/turno.')
     else:
@@ -1765,3 +1814,4 @@ else:
 
 st.divider()
 st.caption('Passagem de Turno ADIMAX  •  Desenvolvido por Alan Machado')
+

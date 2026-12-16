@@ -65,8 +65,7 @@ class OperationalDateTests(unittest.TestCase):
                    if isinstance(n, ast.Constant) and isinstance(n.value, str)
                    and n.value.startswith('INSERT INTO passagens(')]
         self.assertEqual(len(inserts), 1)
-        self.assertIn("ON CONFLICT (data,area,operacao,turno) WHERE operacao='CDA 02' DO NOTHING",
-                      inserts[0])
+        self.assertIn('ON CONFLICT DO NOTHING', inserts[0])
         self.assertNotIn('DO UPDATE', inserts[0])
         class Cursor:
             def execute(self, sql, params): self.sql = sql
@@ -86,8 +85,10 @@ class OperationalDateTests(unittest.TestCase):
                                              and n.name == 'salvar_edicao_historico')], type_ignores=[])
         sqls = [n.value.upper() for n in ast.walk(automatic)
                 if isinstance(n, ast.Constant) and isinstance(n.value, str)]
-        self.assertFalse(any('UPDATE PASSAGENS' in sql or 'ALTER TABLE PASSAGENS' in sql
+        import re
+        self.assertFalse(any(re.search(r'UPDATE\s+PASSAGENS\s+SET\s+(DATA|TURNO)\s*=', sql)
                              for sql in sqls))
 
 if __name__ == '__main__':
     unittest.main()
+

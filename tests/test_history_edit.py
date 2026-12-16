@@ -60,3 +60,4 @@ class HistoryEditTests(unittest.TestCase):
         self.assertEqual(c.calls,[])
 
 if __name__=='__main__': unittest.main()
+
