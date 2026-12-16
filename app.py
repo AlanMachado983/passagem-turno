@@ -572,7 +572,8 @@ def abrir_nova_passagem():
 
 if pagina=='🏠 Central':
     from central_home import mostrar_central
-    mostrar_central(st, query, agora_operacional(), abrir_nova_passagem, consultar_fluxo_transbordos)
+    import importlib, central_home
+    importlib.reload(central_home).mostrar_central(st, query, agora_operacional(), abrir_nova_passagem, consultar_fluxo_transbordos)
 elif pagina=='📋 Planejamento':
     st.header('📋 Planejamento diário')
     st.caption('Metas diárias de Separação e Carregamento. Ao salvar novamente a mesma data, as metas são atualizadas.')
