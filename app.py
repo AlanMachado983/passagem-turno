@@ -1,3 +1,4 @@
+from presentation import nome_lider
 from operational_rules import quadro_passagens_2x2
 from operational_rules import turnos_edicao, turnos_painel, presenca
 import os
@@ -198,7 +199,18 @@ LIDERES = {
 }
 
 def nome_turno(turno):
-    return {'T1':'1º Turno','T2':'2º Turno','T3':'3º Turno'}.get(str(turno),str(turno))
+    from presentation import nome_turno as rotulo_turno
+    return rotulo_turno(turno)
+
+def quadro(data, *args, **kwargs):
+    if isinstance(data, pd.DataFrame):
+        data=data.copy()
+        for coluna in data.columns:
+            if str(coluna).casefold() in ('responsavel','responsável','líder','lider','supervisor','líder responsável'):
+                data[coluna]=data[coluna].map(nome_lider)
+            elif str(coluna).casefold() in ('turno','turma'):
+                data[coluna]=data[coluna].map(nome_turno)
+    return st.dataframe(data, *args, **kwargs)
 
 def em_toneladas(valor):
     """Compatibilidade com pesos antigos em kg; valores abaixo de 10.000 são tratados como t."""
@@ -263,7 +275,7 @@ def resumo_whatsapp(r,pend):
     def t(k): return fmt_t(em_toneladas(v(k)))
     op=v('operacao','')
     data=pd.to_datetime(v('data')).strftime('%d/%m/%Y')
-    m=['📋 *PASSAGEM DE TURNO | ADIMAX*','━━━━━━━━━━━━━━━━━━━━',f'📅 Data: {data}',f'🏭 Operação: {op}',f'🕒 Turno: {nome_turno(v("turno",""))}',f'👤 Líder: {v("responsavel","")}', '', '📦 *RESULTADOS DO TURNO*']
+    m=['📋 *PASSAGEM DE TURNO | ADIMAX*','━━━━━━━━━━━━━━━━━━━━',f'📅 Data: {data}',f'🏭 Operação: {op}',f'🕒 Turno: {nome_turno(v("turno",""))}',f'👤 Líder: {nome_lider(v("responsavel",""))}', '', '📦 *RESULTADOS DO TURNO*']
     if op=='CDA 01 - Separação':
         m += [f'• Vendas: {q("varejo_cargas")} cargas | {t("varejo_ton")}',f'• Transferências: {q("transferencias_qtd")} | {t("transferencias_ton")}',f'• Total: {q("cargas_realizadas")} operações | {t("toneladas_realizadas")}',f'• Aguardando caixas CDA 02: {q("cargas_aguardando_caixas_cda02")}',f'• Cargas em P&D: {q("cargas_em_pd")}',f'• Cargas pendentes: {q("quantidade_cargas_pendentes")}']
     elif op=='CDA 01 - Carregamento':
@@ -367,7 +379,7 @@ def editar_historico(df):
     import json
     with st.expander('✏️ Modificar registro do histórico'):
         st.caption('Corrija lançamentos sem excluir o histórico. Toda alteração exige autor e motivo e preserva os dados anteriores.')
-        opcoes={int(r.id):f"ID {r.id} • {r.data} • {nome_turno(r.turno)} • {r.operacao} • {r.responsavel}" for r in df.itertuples()}
+        opcoes={int(r.id):f"ID {r.id} • {r.data} • {nome_turno(r.turno)} • {r.operacao} • {nome_lider(r.responsavel)}" for r in df.itertuples()}
         rid=st.selectbox('Passagem para corrigir',list(opcoes),format_func=lambda x:opcoes[x],index=None,placeholder='Selecione o registro')
         if rid is None:
             return
@@ -598,7 +610,7 @@ elif pagina=='📋 Planejamento':
                 ORDER BY data DESC,atualizado_em DESC LIMIT 150""")
     if not df.empty:
         st.markdown('#### Planejamentos registrados')
-        st.dataframe(df.rename(columns={'data':'Data','operacao':'Operação','indicador':'Indicador','planejado':'Planejado','atualizado_em':'Atualizado em'}),use_container_width=True,hide_index=True)
+        quadro(df.rename(columns={'data':'Data','operacao':'Operação','indicador':'Indicador','planejado':'Planejado','atualizado_em':'Atualizado em'}),use_container_width=True,hide_index=True)
     else:
         st.info('Ainda não existe planejamento diário cadastrado.')
 
@@ -716,7 +728,7 @@ elif pagina=='🎯 Planejado do Dia':
         with st.expander('Detalhamento do Estoque por turno 2x2'):
             detalhe_estoque=estoque_dia[['turno','recebimento_producao_kg','abastecimento_picking_kg','recebimento_producao_paletes','abastecimento_picking_paletes']].copy()
             detalhe_estoque.columns=['Turno','Recebimento (kg)','Picking (kg)','Paletes recebidos','Paletes abastecidos']
-            st.dataframe(detalhe_estoque,hide_index=True,use_container_width=True)
+            quadro(detalhe_estoque,hide_index=True,use_container_width=True)
 
 
 elif pagina=='📝 Nova Passagem':
@@ -733,7 +745,7 @@ elif pagina=='📝 Nova Passagem':
         data_reg=data_padrao
         st.info('Data operacional automática: '+data_reg.strftime('%d/%m/%Y')+' · Na madrugada, até 06h, pertence ao plantão anterior.')
     lideres_data=liderancas_para_data(data_reg,LIDERES)
-    resp=st.selectbox('Líder',options=list(lideres_data),index=None,placeholder='Selecione seu nome')
+    resp=st.selectbox('Líder',options=list(lideres_data),format_func=nome_lider,index=None,placeholder='Selecione seu nome')
     if not resp:
         st.info('Selecione o líder para iniciar a passagem de turno.')
         st.stop()
@@ -741,11 +753,11 @@ elif pagina=='📝 Nova Passagem':
     area=configuracao_lider['area']
     supervisor=configuracao_lider['supervisor']
     turno=configuracao_lider['turno']
-    turno_nome=nome_turno(turno) if turno in ('T1','T2','T3') else turno
+    turno_nome=nome_turno(turno)
     a,b,c=st.columns(3)
     a.text_input('Área',value=area,disabled=True)
     b.text_input('Turno',value=turno_nome,disabled=True)
-    c.text_input('Responsável',value=supervisor,disabled=True)
+    c.text_input('Responsável',value=nome_lider(supervisor),disabled=True)
     # A data escolhida acima define a vigência; não reclassificar passagens antigas.
     dias_semana_pt=('segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado','domingo')
     data_extenso=f'{dias_semana_pt[data_reg.weekday()]}, {data_reg.strftime("%d/%m/%Y")}'
@@ -1059,13 +1071,13 @@ elif pagina=='👁️ Visão Atual':
                     c2.metric('Paletes recebidos',f"{r['recebimento_producao_paletes']:g}")
                     c3.metric('Abastecimento Picking',f"{r['abastecimento_picking_kg']:,.0f} kg".replace(',','.'))
                     c4.metric('Paletes abastecidos',f"{r['abastecimento_picking_paletes']:g}")
-                    st.caption(f"Responsável: {r['responsavel']} • Absenteísmo: {r['absenteismo']:.1f}%")
+                    st.caption(f"Responsável: {nome_lider(r['responsavel'])} • Absenteísmo: {r['absenteismo']:.1f}%")
                     if r['pendencias_proximo_turno']: st.warning(r['pendencias_proximo_turno'])
                 else:
                     cargas_visao = r['veiculos_carregados'] if r['operacao']=='CDA 01 - Carregamento' else r['cargas_realizadas']
                     ton_visao = em_toneladas(r['toneladas_realizadas']) if r['operacao'] in ['CDA 01 - Separação','CDA 01 - Carregamento'] else em_toneladas(r['toneladas_estoque'])
                     c1,c2,c3,c4=st.columns(4)
-                    c1.metric('Responsável',r['responsavel'])
+                    c1.metric('Responsável',nome_lider(r['responsavel']))
                     c2.metric('Absenteísmo',f"{r['absenteismo']:.1f}%")
                     c3.metric('Cargas',f"{cargas_visao:g}")
                     c4.metric('Toneladas',f"{ton_visao:.1f} t")
@@ -1141,18 +1153,18 @@ elif pagina=='🏢 Torre de Controle':
                 avisos=pendentes_torre[['Data_ciclo','operacao','turno','status','ofensor']].copy()
                 avisos['Data_ciclo']=avisos['Data_ciclo'].astype(str)
                 avisos['turno']=avisos['turno'].apply(nome_turno)
-                st.dataframe(avisos.rename(columns={'Data_ciclo':'Data do ciclo','operacao':'Operação','turno':'Turno','status':'Status','ofensor':'Ofensor'}),hide_index=True,use_container_width=True)
+                quadro(avisos.rename(columns={'Data_ciclo':'Data do ciclo','operacao':'Operação','turno':'Turno','status':'Status','ofensor':'Ofensor'}),hide_index=True,use_container_width=True)
             st.markdown('#### 📦 Resultados e análises')
             with st.expander('📊 Detalhes de absenteísmo e turnos',expanded=False):
                 st.markdown('#### Absenteísmo por operação')
                 por_area=base_torre.groupby('operacao',as_index=False).agg(Efetivo=('Efetivo','sum'),Ausencias=('Ausencias_total','sum'),Passagens=('id','count'))
                 por_area['Absenteísmo (%)']=por_area.apply(lambda r:round(100*r['Ausencias']/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
-                st.dataframe(por_area.rename(columns={'operacao':'Operação','Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
+                quadro(por_area.rename(columns={'operacao':'Operação','Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
                 st.markdown('#### Comparativo de turnos')
                 por_turno_torre=base_torre.groupby(['operacao','turno'],as_index=False).agg(Passagens=('id','count'),Efetivo=('Efetivo','sum'),Ausencias=('Ausencias_total','sum'))
                 por_turno_torre['Turno']=por_turno_torre['turno'].apply(nome_turno)
                 por_turno_torre['Absenteísmo (%)']=por_turno_torre.apply(lambda r:round(100*r['Ausencias']/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
-                st.dataframe(por_turno_torre[['operacao','Turno','Passagens','Efetivo','Ausencias','Absenteísmo (%)']].rename(columns={'operacao':'Operação','Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
+                quadro(por_turno_torre[['operacao','Turno','Passagens','Efetivo','Ausencias','Absenteísmo (%)']].rename(columns={'operacao':'Operação','Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
             with st.expander('👥 Rankings de faltas e atestados',expanded=False):
                 st.markdown('#### 👥 Gestão de Pessoas | Logística Geral')
                 st.caption('Ranking nominal de faltas e atestados registrados pelos líderes. Uso gerencial restrito e sem classificação automática de desempenho.')
@@ -1205,10 +1217,10 @@ elif pagina=='🏢 Torre de Controle':
                                         .reset_index(drop=True))
                                     ranking_pessoas.insert(0,'Posição',range(1,len(ranking_pessoas)+1))
                                     ranking_pessoas=ranking_pessoas[['Posição','Colaborador','Setor','Turno','Ocorrências','Líderes']]
-                                    st.dataframe(ranking_pessoas,hide_index=True,use_container_width=True)
+                                    quadro(ranking_pessoas,hide_index=True,use_container_width=True)
                                     st.caption('Setor e turno correspondem às passagens onde houve registro; não necessariamente à lotação oficial do colaborador.')
                                     st.markdown('##### Histórico nominal')
-                                    st.dataframe(filtradas[['Data','Turno','Operação','Colaborador','Líder responsável']].sort_values('Data',ascending=False),
+                                    quadro(filtradas[['Data','Turno','Operação','Colaborador','Líder responsável']].sort_values('Data',ascending=False),
                                                  hide_index=True,use_container_width=True)
                                 if total_sem_nome:
                                     st.warning('Parte dos registros não possui nome informado. O ranking nominal é parcial.')
@@ -1226,7 +1238,7 @@ elif pagina=='👔 Visão do Supervisor':
         'FRANCISCO FERREIRA CARNEIRO JUNIOR':'CDA 02',
         'WAGNER LUIZ GALONE SANCHES FILHO':'Estoque',
     }
-    supervisor=st.selectbox('Selecione o supervisor',list(supervisores),index=None,placeholder='Escolha seu nome')
+    supervisor=st.selectbox('Selecione o supervisor',list(supervisores),format_func=nome_lider,index=None,placeholder='Escolha seu nome')
     if not supervisor:
         st.info('Selecione seu nome para visualizar os indicadores da área.')
         st.stop()
@@ -1259,7 +1271,7 @@ elif pagina=='👔 Visão do Supervisor':
     if quadro_2x2:
         st.markdown('#### Situação das passagens 2x2')
         st.caption('Data operacional: '+dfim.strftime('%d/%m/%Y')+' · considera o filtro de turno selecionado.')
-        st.dataframe(pd.DataFrame(quadro_2x2), hide_index=True, use_container_width=True)
+        quadro(pd.DataFrame(quadro_2x2), hide_index=True, use_container_width=True)
     if op=='CDA 02':
         st.markdown('#### 🚛 Transbordos — Recebimento e Carregamento')
         st.caption('Dados consultados diretamente do aplicativo de Transbordos, respeitando data e turno. Independem do preenchimento da passagem.')
@@ -1309,11 +1321,11 @@ elif pagina=='👔 Visão do Supervisor':
                 st.markdown('##### 🚛 Para onde foram os transbordos?')
                 st.caption('Em Recebimento, o setor informado é a origem; em Carregamento, é o destino. Cada linha representa uma viagem registrada.')
                 if viagens_detalhadas:
-                    st.dataframe(pd.DataFrame(viagens_detalhadas),use_container_width=True,hide_index=True)
+                    quadro(pd.DataFrame(viagens_detalhadas),use_container_width=True,hide_index=True)
                 else:
                     st.info('Nenhuma viagem detalhada encontrada no período.')
                 with st.expander('Resumo por data e turno'):
-                    st.dataframe(pd.DataFrame(detalhe_fluxo),use_container_width=True,hide_index=True)
+                    quadro(pd.DataFrame(detalhe_fluxo),use_container_width=True,hide_index=True)
             elif not erros_consulta:
                 st.info('Sem movimentos de recebimento ou carregamento no período.')
     if op=='CDA 02' and not dados.empty:
@@ -1343,7 +1355,7 @@ elif pagina=='👔 Visão do Supervisor':
             st.markdown('##### Evolução dos saldos por passagem')
             st.line_chart(dif_pisos.set_index('Data / Turno')['Diferença'],y_label='Saldo informado (cargas)')
             st.markdown('##### Quem terminou cada turno à frente')
-            st.dataframe(dif_pisos[['Data / Turno','Diferença','À frente','Vantagem (cargas)']].rename(columns={'Diferença':'Saldo (+ CDA 01 / − CDA 02)'}),hide_index=True,use_container_width=True)
+            quadro(dif_pisos[['Data / Turno','Diferença','À frente','Vantagem (cargas)']].rename(columns={'Diferença':'Saldo (+ CDA 01 / − CDA 02)'}),hide_index=True,use_container_width=True)
             st.caption('Para períodos com vários dias, cada ponto mostra o fechamento de um turno; não somamos os saldos para evitar contar a mesma diferença repetidamente.')
     if dados.empty:
         st.info('Não há passagens registradas para esta área no período selecionado.')
@@ -1384,7 +1396,7 @@ elif pagina=='👔 Visão do Supervisor':
         equipe_detalhe['Presentes']=(equipe_detalhe['Efetivo considerado']-equipe_detalhe['ausencias']-equipe_detalhe['atestados']).clip(lower=0)
         equipe_detalhe['Absenteísmo (%)']=equipe_detalhe.apply(lambda r: round(100*(r['ausencias']+r['atestados'])/r['Efetivo considerado'],1) if r['Efetivo considerado'] else 0,axis=1)
         equipe_detalhe['turno']=equipe_detalhe['turno'].apply(nome_turno)
-        st.dataframe(equipe_detalhe.rename(columns={'data':'Data','turno':'Turno','responsavel':'Líder','headcount':'Headcount previsto','ferias':'Férias','afastamentos':'Afastamentos','folgas':'Folgas','atestados':'Atestados','ausencias':'Faltas'}),hide_index=True,use_container_width=True)
+        quadro(equipe_detalhe.rename(columns={'data':'Data','turno':'Turno','responsavel':'Líder','headcount':'Headcount previsto','ferias':'Férias','afastamentos':'Afastamentos','folgas':'Folgas','atestados':'Atestados','ausencias':'Faltas'}),hide_index=True,use_container_width=True)
         st.markdown('#### 📋 Quem faltou no turno')
         st.caption('Nomes informados pelos líderes nas passagens selecionadas. Ranking somente de faltas não programadas; atestados, férias, afastamentos e folgas ficam fora.')
         ids_passagens=[int(v) for v in dados['id'].dropna().tolist()]
@@ -1416,10 +1428,10 @@ elif pagina=='👔 Visão do Supervisor':
                         r2.metric('Colaboradores identificados',len(ranking))
                         r3.metric('Maior recorrência',int(ranking['Faltas'].max()))
                         st.markdown('##### Ranking de faltas no período')
-                        st.dataframe(ranking,hide_index=True,use_container_width=True)
+                        quadro(ranking,hide_index=True,use_container_width=True)
                         st.markdown('##### Datas, turnos e motivos das faltas')
                         faltas_nomes['Motivo']='Falta'
-                        st.dataframe(faltas_nomes[['Data operacional','Turno','Nome','Motivo']].rename(columns={'Nome':'Colaborador'}),hide_index=True,use_container_width=True)
+                        quadro(faltas_nomes[['Data operacional','Turno','Nome','Motivo']].rename(columns={'Nome':'Colaborador'}),hide_index=True,use_container_width=True)
                 faltas_declaradas=int(pd.to_numeric(dados['ausencias'],errors='coerce').fillna(0).sum())
                 faltas_identificadas=len(faltas_nomes) if not faltas_nomes.empty else 0
                 if faltas_declaradas>faltas_identificadas:
@@ -1440,7 +1452,7 @@ elif pagina=='👔 Visão do Supervisor':
                 else:
                     ausencias_nominais['Data operacional']=pd.to_datetime(ausencias_nominais['data']).dt.strftime('%d/%m/%Y')
                     ausencias_nominais['Turno']=ausencias_nominais['turno'].apply(nome_turno)
-                    st.dataframe(ausencias_nominais[['Data operacional','Turno','nome','categoria']].rename(columns={'nome':'Colaborador','categoria':'Motivo da ausência'}),hide_index=True,use_container_width=True)
+                    quadro(ausencias_nominais[['Data operacional','Turno','nome','categoria']].rename(columns={'nome':'Colaborador','categoria':'Motivo da ausência'}),hide_index=True,use_container_width=True)
             except Exception:
                 st.warning('Não foi possível consultar as ausências nominais.')
         st.markdown('#### Detalhamento da operação')
@@ -1481,7 +1493,7 @@ elif pagina=='👔 Visão do Supervisor':
             conferencias['% Cargas']=conferencias.apply(lambda r: round(pct(r['conf_cargas_conferidas'],r['conf_total_cargas']),1) if r['conf_total_cargas'] else None,axis=1)
             conferencias['% UZs']=conferencias.apply(lambda r: round(pct(r['conf_uzs_conferidas'],r['conf_total_uzs']),1) if r['conf_total_uzs'] else None,axis=1)
             conferencias['Turno']=conferencias['turno'].apply(nome_turno)
-            st.dataframe(conferencias[['Turno','conf_cargas_conferidas','conf_uzs_conferidas','% Cargas','% UZs','conf_erros']].rename(columns={'conf_cargas_conferidas':'Cargas conferidas','conf_uzs_conferidas':'UZs conferidas','conf_erros':'Erros'}),hide_index=True,use_container_width=True)
+            quadro(conferencias[['Turno','conf_cargas_conferidas','conf_uzs_conferidas','% Cargas','% UZs','conf_erros']].rename(columns={'conf_cargas_conferidas':'Cargas conferidas','conf_uzs_conferidas':'UZs conferidas','conf_erros':'Erros'}),hide_index=True,use_container_width=True)
             st.markdown('##### 📈 Evolução da conferência CDA 02')
             periodo_conf=st.radio('Período da evolução',['Últimos 7 dias','Últimos 30 dias'],index=1,horizontal=True,key='sup_periodo_conf')
             dias_conf=7 if periodo_conf=='Últimos 7 dias' else 30
@@ -1523,7 +1535,7 @@ elif pagina=='👔 Visão do Supervisor':
                         por_turno_conf['% conferido']=por_turno_conf.apply(
                             lambda r:round(100*r['Cargas']/r['Total_cargas'],1) if r['Total_cargas'] else None,axis=1)
                         por_turno_conf['Turno']=por_turno_conf['turno'].apply(nome_turno)
-                        st.dataframe(por_turno_conf[['Turno','Cargas','UZs','Erros','% conferido']],hide_index=True,use_container_width=True)
+                        quadro(por_turno_conf[['Turno','Cargas','UZs','Erros','% conferido']],hide_index=True,use_container_width=True)
                     st.caption('O gráfico utiliza a data registrada nas passagens e não considera dias sem lançamento como produção zero. Erros representam os registros informados pelos líderes.')
         elif op=='Estoque':
             a,b,c,d=st.columns(4)
@@ -1542,7 +1554,7 @@ elif pagina=='👔 Visão do Supervisor':
         else:
             vagas_turno=vagas_base.groupby('turno',as_index=False)['vagas_contratacao'].max()
             vagas_turno['Turno']=vagas_turno['turno'].apply(nome_turno)
-            st.dataframe(vagas_turno[['Turno','vagas_contratacao']].rename(columns={'vagas_contratacao':'Vagas abertas (último valor máximo no período)'}),hide_index=True,use_container_width=True)
+            quadro(vagas_turno[['Turno','vagas_contratacao']].rename(columns={'vagas_contratacao':'Vagas abertas (último valor máximo no período)'}),hide_index=True,use_container_width=True)
             st.caption('Não somar vagas de dias diferentes: a mesma vaga pode permanecer aberta. Para uma visão diária, filtre uma única data.')
         st.markdown('#### Evolução da área')
         if op=='Estoque':
@@ -1558,14 +1570,14 @@ elif pagina=='👔 Visão do Supervisor':
             est_turnos['Turno']=est_turnos['turno'].apply(nome_turno)
             est_turnos['Produção recebida (t)']=(est_turnos['Recebimento_kg']/1000).round(3)
             est_turnos['Picking abastecido (t)']=(est_turnos['Abastecimento_kg']/1000).round(3)
-            st.dataframe(est_turnos[['Turno','Passagens','Produção recebida (t)','Paletes_recebidos','Picking abastecido (t)','Paletes_abastecidos']].rename(columns={'Paletes_recebidos':'Paletes recebidos','Paletes_abastecidos':'Paletes abastecidos'}),hide_index=True,use_container_width=True)
+            quadro(est_turnos[['Turno','Passagens','Produção recebida (t)','Paletes_recebidos','Picking abastecido (t)','Paletes_abastecidos']].rename(columns={'Paletes_recebidos':'Paletes recebidos','Paletes_abastecidos':'Paletes abastecidos'}),hide_index=True,use_container_width=True)
             st.warning('Lançamentos antigos com unidade incorreta precisam de correção individual após conferência. O painel não converte automaticamente registros históricos suspeitos.')
         else:
             dados['Efetivo_abs']=(dados['headcount']-dados['ferias']-dados['afastamentos']-dados['folgas']).clip(lower=0)
             por_turno=dados.groupby('turno',as_index=False).agg(Passagens=('id','count'),Movimentos=('Movimentos','sum'),Toneladas=('Volume_t','sum'),Ausencias=('ausencias','sum'),Atestados=('atestados','sum'),Headcount=('Efetivo_abs','sum'))
             por_turno['Turno']=por_turno['turno'].apply(nome_turno)
             por_turno['Absenteísmo (%)']=por_turno.apply(lambda r: round((r['Ausencias']+r['Atestados'])/r['Headcount']*100,1) if r['Headcount'] else 0,axis=1)
-            st.dataframe(por_turno[['Turno','Passagens','Movimentos','Toneladas','Absenteísmo (%)']],hide_index=True,use_container_width=True)
+            quadro(por_turno[['Turno','Passagens','Movimentos','Toneladas','Absenteísmo (%)']],hide_index=True,use_container_width=True)
         st.markdown('#### Ofensores e observações')
         ocorrencias=dados[(dados['ofensor'].fillna('Sem ofensor')!='Sem ofensor') | (dados['observacoes'].fillna('').str.strip()!='')].copy()
         if ocorrencias.empty:
@@ -1574,7 +1586,7 @@ elif pagina=='👔 Visão do Supervisor':
             for _,oc in ocorrencias.sort_values('id',ascending=False).iterrows():
                 titulo=f"{oc['data']} • {nome_turno(oc['turno'])} • {oc['ofensor'] or 'Observação'}"
                 with st.expander(titulo,expanded=False):
-                    st.write(f"**Líder:** {oc['responsavel']}  |  **Status:** {oc['status']}")
+                    st.write(f"**Líder:** {nome_lider(oc['responsavel'])}  |  **Status:** {oc['status']}")
                     if pd.notna(oc['observacoes']) and str(oc['observacoes']).strip():
                         st.markdown('**Observações / detalhes:**')
                         st.text_area('Registro completo',value=str(oc['observacoes']),height=180,disabled=True,key=f"sup_obs_{oc['id']}",label_visibility='collapsed')
@@ -1586,14 +1598,14 @@ elif pagina=='👔 Visão do Supervisor':
             ciclo['Data do ciclo']=ciclo.apply(lambda r:data_ciclo_operacional(r['data'],r['turno'],r['operacao']),axis=1)
             ordem_turnos={'T1':0,'T2':1,'T3':2} if op=='CDA 01 - Carregamento' else {'T3':0,'T1':1,'T2':2}
             ciclo['Ordem']=ciclo['turno'].map(ordem_turnos).fillna(3)
-            st.dataframe(ciclo.sort_values(['Data do ciclo','Ordem'])[['Data do ciclo','turno','data','responsavel','Movimentos','Volume_t']].rename(columns={'turno':'Turno','data':'Data da passagem','responsavel':'Líder','Movimentos':'Movimentos','Volume_t':'Toneladas'}),hide_index=True,use_container_width=True)
+            quadro(ciclo.sort_values(['Data do ciclo','Ordem'])[['Data do ciclo','turno','data','responsavel','Movimentos','Volume_t']].rename(columns={'turno':'Turno','data':'Data da passagem','responsavel':'Líder','Movimentos':'Movimentos','Volume_t':'Toneladas'}),hide_index=True,use_container_width=True)
             ciclo_resumo=ciclo.groupby('Data do ciclo',as_index=False).agg(Movimentos=('Movimentos','sum'),Toneladas=('Volume_t','sum'))
-            st.dataframe(ciclo_resumo,hide_index=True,use_container_width=True)
+            quadro(ciclo_resumo,hide_index=True,use_container_width=True)
         st.markdown('#### Últimas passagens')
         ultimas=dados.sort_values('id',ascending=False)[['data','turno','responsavel','status','absenteismo']].copy()
         ultimas['absenteismo']=pd.to_numeric(ultimas['absenteismo'],errors='coerce').apply(lambda v: f'{v:.2f}%'.replace('.',',') if pd.notna(v) else '—')
         ultimas['data']=pd.to_datetime(ultimas['data']).dt.strftime('%d/%m/%Y')
-        st.dataframe(ultimas.rename(columns={'data':'Data','turno':'Turno','responsavel':'Líder','status':'Status','absenteismo':'Absenteísmo'}),hide_index=True,use_container_width=True)
+        quadro(ultimas.rename(columns={'data':'Data','turno':'Turno','responsavel':'Líder','status':'Status','absenteismo':'Absenteísmo'}),hide_index=True,use_container_width=True)
 
 elif pagina=='📊 Semana':
     st.header('📊 Relatório Semanal | Logística')
@@ -1683,22 +1695,22 @@ elif pagina=='📊 Semana':
                 turnos=parte.groupby('turno',as_index=False).agg(Passagens=('id','count'),Efetivo=('Efetivo_abs','sum'),Ausencias=('Ausencias_abs','sum'))
                 turnos['Turno']=turnos['turno'].apply(nome_turno)
                 turnos['Absenteísmo (%)']=turnos.apply(lambda r:round(100*r['Ausencias']/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
-                st.dataframe(turnos[['Turno','Passagens','Efetivo','Ausencias','Absenteísmo (%)']].rename(columns={'Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
+                quadro(turnos[['Turno','Passagens','Efetivo','Ausencias','Absenteísmo (%)']].rename(columns={'Ausencias':'Faltas + atestados'}),hide_index=True,use_container_width=True)
         st.markdown('#### 👥 Pessoas e quadro')
         quadro=df.groupby('operacao',as_index=False).agg(Passagens=('id','count'),Efetivo=('Efetivo_abs','sum'),Faltas=('ausencias','sum'),Atestados=('atestados','sum'))
         quadro['Absenteísmo (%)']=quadro.apply(lambda r:round(100*(r['Faltas']+r['Atestados'])/r['Efetivo'],2) if r['Efetivo'] else None,axis=1)
-        st.dataframe(quadro.rename(columns={'operacao':'Operação'}),hide_index=True,use_container_width=True)
+        quadro(quadro.rename(columns={'operacao':'Operação'}),hide_index=True,use_container_width=True)
         if 'vagas_contratacao' in df.columns:
             vagas=df.sort_values('id').groupby(['operacao','turno'],as_index=False).tail(1)
             st.markdown('##### Últimas vagas informadas por operação e turno')
-            st.dataframe(vagas[['operacao','turno','vagas_contratacao']].rename(columns={'operacao':'Operação','turno':'Turno','vagas_contratacao':'Vagas abertas'}),hide_index=True,use_container_width=True)
+            quadro(vagas[['operacao','turno','vagas_contratacao']].rename(columns={'operacao':'Operação','turno':'Turno','vagas_contratacao':'Vagas abertas'}),hide_index=True,use_container_width=True)
             st.caption('Vagas não são somadas entre dias: exibimos o último valor informado por operação e turno.')
         st.markdown('#### ⚠️ Ocorrências que exigem atenção')
         atencao=df[df['status'].astype(str).str.contains('Atenção|Crítico|Critico',case=False,na=False)]
         if atencao.empty:
             st.success('Nenhuma passagem com status de atenção ou crítico neste período.')
         else:
-            st.dataframe(atencao[['Data_ciclo','operacao','turno','status','ofensor']].rename(columns={'Data_ciclo':'Data do ciclo','operacao':'Operação','turno':'Turno','status':'Status','ofensor':'Ofensor'}),hide_index=True,use_container_width=True)
+            quadro(atencao[['Data_ciclo','operacao','turno','status','ofensor']].rename(columns={'Data_ciclo':'Data do ciclo','operacao':'Operação','turno':'Turno','status':'Status','ofensor':'Ofensor'}),hide_index=True,use_container_width=True)
         st.caption('Passagens ausentes não são interpretadas como zero. Os resultados dependem dos dados informados pelos líderes.')
 
 elif pagina=='🕘 Histórico':
@@ -1714,7 +1726,7 @@ elif pagina=='🕘 Histórico':
         if 'turno' in df_exibir.columns: df_exibir['turno']=df_exibir['turno'].apply(nome_turno)
         df_exibir=df_exibir.rename(columns={'data':'Data operacional','criado_em':'Registrado em (data/hora)'})
         st.caption('A data operacional identifica o dia do turno. Registrado em mostra o instante de gravação; horários antigos foram mantidos como armazenados, sem reinterpretar o fuso ou corrigir datas automaticamente.')
-        st.dataframe(df_exibir,use_container_width=True,hide_index=True)
+        quadro(df_exibir,use_container_width=True,hide_index=True)
         st.download_button('⬇️ Exportar CSV',df_exibir.to_csv(index=False).encode('utf-8-sig'),'historico_passagem.csv','text/csv')
         with st.expander('📲 Gerar resumo completo para WhatsApp'):
             opcoes={int(r.id):f'ID {r.id} • {r.data} • {nome_turno(r.turno)} • {r.operacao}' for r in df.itertuples()}
@@ -1730,12 +1742,12 @@ elif pagina=='🕘 Histórico':
                     if nomes_reg.empty:
                         st.info('Nenhum nome individual informado nesta passagem.')
                     else:
-                        st.dataframe(nomes_reg,hide_index=True,use_container_width=True)
+                        quadro(nomes_reg,hide_index=True,use_container_width=True)
                 except Exception:
                     st.info('Nenhum nome individual registrado nesta passagem (recurso disponível para novos lançamentos).')
         with st.expander('✏️ Correção rápida — falta / atestado',expanded=False):
             st.caption('Corrija apenas a classificação da ocorrência, sem refazer a passagem. O histórico da alteração será preservado.')
-            opcoes_corr={int(r.id):f'ID {r.id} • {r.data} • {nome_turno(r.turno)} • {r.operacao} • {r.responsavel}' for r in df.itertuples()}
+            opcoes_corr={int(r.id):f'ID {r.id} • {r.data} • {nome_turno(r.turno)} • {r.operacao} • {nome_lider(r.responsavel)}' for r in df.itertuples()}
             rid_corr=st.selectbox('Selecione a passagem',list(opcoes_corr),index=None,format_func=lambda x:opcoes_corr[x],key='corr_rapida_passagem')
             if rid_corr is not None:
                 try:
@@ -1808,7 +1820,7 @@ elif pagina=='🕘 Histórico':
         editar_historico(df)
         with st.expander('🗑️ Excluir registro do histórico'):
             st.caption('Selecione o registro como na opção Modificar. A exclusão retira a passagem dos indicadores, mas mantém os dados para auditoria.')
-            opcoes_excluir={int(r.id):f"ID {r.id} • {r.data} • {nome_turno(r.turno)} • {r.operacao} • {r.responsavel}" for r in df.itertuples()}
+            opcoes_excluir={int(r.id):f"ID {r.id} • {r.data} • {nome_turno(r.turno)} • {r.operacao} • {nome_lider(r.responsavel)}" for r in df.itertuples()}
             rid_excluir=st.selectbox('Passagem para excluir',list(opcoes_excluir),index=None,format_func=lambda x:opcoes_excluir[x],key='id_exclusao')
             if rid_excluir is not None:
                 st.warning(f'Você selecionou: {opcoes_excluir[rid_excluir]}. A passagem deixará de aparecer nos painéis.')
@@ -1834,7 +1846,7 @@ elif pagina=='🕘 Histórico':
 
 else:
     st.header('🖨️ Passagem consolidada para impressão')
-    a,b=st.columns(2); d=a.date_input('Data',agora_operacional().date()); t=b.selectbox('Turno',turnos_edicao('CDA 02'))
+    a,b=st.columns(2); d=a.date_input('Data',agora_operacional().date()); t=b.selectbox('Turno',turnos_edicao('CDA 02'),format_func=nome_turno)
     df=query('SELECT * FROM passagens WHERE excluido_em IS NULL AND data=? AND turno=? ORDER BY operacao',(str(d),t))
     if df.empty: st.info('Não há registros para esta data/turno.')
     else:
@@ -1845,7 +1857,7 @@ else:
             realizado = em_toneladas(r['toneladas_realizadas']) if r['operacao'] in ['CDA 01 - Separação','CDA 01 - Carregamento'] else (r['cargas_realizadas'] if r['operacao']=='CDA 02' else em_toneladas(r['toneladas_estoque']))
             plan = r['planejado_ton'] if r['operacao']=='CDA 01 - Separação' else (r['planejado_cargas'] if r['operacao']=='CDA 02' else 0)
             resumo.append({'Operação':r['operacao'],'Planejado':plan,'Realizado':realizado,'Gap':realizado-plan if plan else None,'Atingimento %':pct(realizado,plan) if plan else None,'Status':r['status'],'Responsável':r['responsavel']})
-        st.dataframe(pd.DataFrame(resumo),use_container_width=True,hide_index=True)
+        quadro(pd.DataFrame(resumo),use_container_width=True,hide_index=True)
         st.markdown('### Pontos de atenção')
         for _,r in df.iterrows():
             st.markdown(f"**{r['operacao']}** — {r['status']} — Ofensor: {r['ofensor']}")

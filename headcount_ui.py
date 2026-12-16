@@ -1,3 +1,4 @@
+from presentation import nome_turno
 """Formulário de cadastro explícito; não preenche headcount preliminar."""
 from headcount_store import gravar_headcount, listar_headcounts
 from operational_rules import turnos_edicao
@@ -18,7 +19,7 @@ def mostrar_configuracao_headcount(st, conectar, operacao, hoje):
         else:
             st.caption('Nenhuma configuração cadastrada para esta operação.')
         with st.form('config_headcount_supervisor'):
-            turno = st.selectbox('Equipe / turno', turnos_edicao(operacao), key='hc_config_turno')
+            turno = st.selectbox('Equipe / turno', turnos_edicao(operacao), format_func=nome_turno, key='hc_config_turno')
             inicio = st.date_input('Início da vigência', value=hoje, key='hc_config_inicio')
             fim = st.date_input('Fim da vigência (opcional)', value=None, key='hc_config_fim')
             valor = st.number_input('Headcount validado', min_value=0, step=1, value=0, key='hc_config_valor')
