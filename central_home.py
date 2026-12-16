@@ -40,7 +40,18 @@ def absenteismo(registros):
         ausencias += faltas+atestados
     return 100*ausencias/efetivo if efetivo else None
 
-def mostrar_central(st, query, agora, abrir_nova):
+def resumo_doca(consultar_fluxo, dia):
+    try:
+        fluxo=consultar_fluxo(dia.isoformat(),'Todos')
+        entradas=int(fluxo['Recebimento']['paletes'])
+        saidas=int(fluxo['Carregamento']['paletes'])
+        if entradas < 0 or saidas < 0:
+            raise ValueError('Quantidade inválida')
+        return f'{entradas+saidas} paletes na doca · {entradas} entrada / {saidas} saída'
+    except Exception:
+        return 'Doca: consulta indisponível'
+
+def mostrar_central(st, query, agora, abrir_nova, consultar_fluxo=None):
     from html import escape
     from collections import Counter
     from central_design import painel
@@ -77,6 +88,13 @@ def mostrar_central(st, query, agora, abrir_nova):
     for operacao in OPERACOES:
         parte=[r for r in registros if r['operacao']==operacao]
         nome='CDA 02 — Expedição' if operacao=='CDA 02' else 'Estoque — Mov. interna' if operacao=='Estoque' else operacao.replace(' - ',' — ')
+        if operacao=='CDA 02':
+            resultado=f"{total(parte,'cargas_realizadas'):g} cargas" if parte else 'Cargas não informadas'
+            adicional=resumo_doca(consultar_fluxo,dia) if consultar_fluxo else 'Doca: consulta indisponível'
+            status='Crítico' if any(r in criticos for r in parte) else 'Atenção' if any(r in atencao for r in parte) else 'Normal' if parte else 'Aguardando'
+            cor='danger' if status=='Crítico' else 'warn' if status=='Atenção' else 'pending' if not parte else ''
+            linhas.append(f'<tr><td>{escape(nome)}</td><td>{escape(resultado)}</td><td>{escape(adicional)}</td><td><span class="cl-badge {cor}">{status}</span></td></tr>')
+            continue
         if not parte:
             linhas.append('<tr><td>'+escape(nome)+'</td><td colspan="2">Não informado</td><td><span class="cl-badge pending">Aguardando</span></td></tr>')
             continue
