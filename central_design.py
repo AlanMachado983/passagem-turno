@@ -35,3 +35,8 @@ def cabecalho(st, diretorio):
 
 def painel(titulo, conteudo):
     return '<div class="cl-panel"><div class="cl-panel-title"><span>▰</span>'+escape(titulo)+'</div>'+conteudo+'</div>'
+
+def marca_adimax(st, diretorio):
+    arquivo=Path(diretorio)/'assets'/'adimax-original.webp'
+    dados=base64.b64encode(arquivo.read_bytes()).decode()
+    st.markdown('<div style="text-align:center;padding:12px 0 22px"><img alt="Logotipo oficial ADIMAX" width="150" height="150" style="display:inline-block;object-fit:contain;border-radius:22px" src="data:image/webp;base64,'+dados+'"></div>',unsafe_allow_html=True)

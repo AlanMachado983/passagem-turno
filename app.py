@@ -535,11 +535,11 @@ st.markdown('''<style>
 [data-testid="stSidebar"]{background:#171717}[data-testid="stSidebar"] p,[data-testid="stSidebar"] label,[data-testid="stSidebar"] h2{color:#fff}[data-testid="stSidebar"] [role="radiogroup"] label{padding:7px 4px}.stButton>button[kind="primary"]{background:#f5b400;color:#171717;border:0}[data-testid="stMetric"]{background:#f7f7f7;border:1px solid #e6e6e6;border-radius:12px;padding:12px}.block-container{padding-top:1.1rem}.hero{background:linear-gradient(90deg,#111,#2a2a2a);padding:22px 28px;border-radius:16px;border-left:8px solid #f5b400;color:white;margin-bottom:16px}.hero h1{margin:0;font-size:34px}.hero p{margin:5px 0 0;color:#ddd}.kpi{border:1px solid #e6e6e6;border-radius:14px;padding:14px;background:white}.stButton>button{border-radius:10px;font-weight:700}.status{font-size:22px;font-weight:800}.small{color:#666;font-size:13px}
 </style>''',unsafe_allow_html=True)
 
-from central_design import cabecalho
+from central_design import cabecalho, marca_adimax
 cabecalho(st, APP_DIR)
 
 with st.sidebar:
-    st.markdown("<div class='cl-brand'>ADIMAX</div>",unsafe_allow_html=True)
+    marca_adimax(st, APP_DIR)
 
 
     destinos={'🏠 Central Logística 360°':'🏠 Central', '📝 Nova Passagem':'📝 Nova Passagem',
