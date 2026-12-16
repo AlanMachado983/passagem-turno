@@ -752,12 +752,16 @@ elif pagina=='📝 Nova Passagem':
         st.error('Não foi possível validar o headcount configurado. Verifique a configuração antes de continuar.')
         st.stop()
     if hc_configurado is None:
-        h1.caption('Sem headcount validado para esta equipe/data; preenchimento manual provisório.')
-        hc=int(h1.number_input('Headcount previsto do turno',min_value=0,step=1))
+        h1.caption('Sem headcount validado para esta equipe/data; preenchimento manual.')
     else:
-        hc=hc_configurado
-        h1.number_input('Headcount previsto do turno',min_value=0,value=hc,step=1,disabled=True)
-        h1.caption('Headcount validado por vigência.')
+        h1.caption('Sugestão da configuração vigente. Ajustes valem só para esta passagem.')
+    hc=int(h1.number_input(
+        'Headcount previsto do turno',
+        min_value=0,
+        value=hc_configurado if hc_configurado is not None else 0,
+        step=1,
+        key=f'passagem_headcount_{operacao}_{turno}_{data_reg.isoformat()}',
+    ))
     ferias=int(h2.number_input('Férias (não contam como falta)',min_value=0,step=1))
     campos_nomes(h2,'Férias',ferias)
     h3,h4=st.columns(2)
