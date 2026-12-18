@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 
 CSS = '''<style>
-[data-testid="stAppViewContainer"]{background:#f1f2f5}
+[data-testid="stAppViewContainer"]{background:#f1f2f5;color:#20242b;color-scheme:light}
 [data-testid="stHeader"]{background:transparent}
 [data-testid="stSidebar"]{background:linear-gradient(160deg,#181b20,#242b38);min-width:245px;max-width:245px}
 [data-testid="stSidebar"] label,[data-testid="stSidebar"] p{color:#f8f8f8}
@@ -21,6 +21,14 @@ CSS = '''<style>
 .cl-panel{background:linear-gradient(140deg,#fff,#eef0f3);border:1px solid #fff;border-radius:15px;box-shadow:0 3px 6px #17203625;padding:0 14px 12px;margin:12px 0;overflow:hidden}.cl-panel-title{background:linear-gradient(110deg,#25272d,#42454d);color:#fff;font-size:19px;font-weight:800;padding:9px 14px;margin:0 -14px 8px;border-right:15px solid #ffcc00}.cl-panel-title span{color:#ffcc00;margin-right:8px}.cl-table{border-collapse:collapse;width:100%;font-size:14px}.cl-table td{border:0;padding:12px 6px;border-bottom:1px solid #d7d9df}.cl-table tr:last-child td{border-bottom:0}.cl-table td:first-child{font-weight:750}.cl-badge{white-space:nowrap;border-radius:14px;padding:4px 10px;font-size:12px;font-weight:750;background:#b6de8d;color:#153e0d}.cl-badge.warn{background:#ffd24a;color:#493500}.cl-badge.danger{background:#ffb0b5;color:#7b101a}.cl-badge.pending{background:#e0e3e8;color:#535964}
 .cl-radar{padding:10px 4px;border-bottom:1px solid #d7d9df;font-size:14px}.cl-radar b{display:block}.cl-radar small{color:#606773}.cl-empty{padding:20px 5px;color:#68707b}.cl-offender{display:grid;grid-template-columns:minmax(130px,1.6fr) 1fr 25px;gap:9px;align-items:center;padding:10px 0;border-bottom:1px solid #ddd;font-size:13px}.cl-track{background:#e2e4e9;border-radius:20px;height:17px;overflow:hidden}.cl-fill{height:100%;background:linear-gradient(90deg,#ffcb00,#f5aa00);border-radius:20px}.cl-analysis{display:flex;gap:20px;background:white;border-radius:12px;border-left:9px solid #ffcb00;padding:15px;margin-top:15px;box-shadow:0 2px 5px #0001}.cl-analysis b{color:#1f232a;white-space:nowrap}
 .stButton>button[kind="primary"]{background:#ffca00;color:#17191d;border:0;min-height:54px;font-size:19px;font-weight:800;box-shadow:0 3px 6px #0002;border-radius:13px}
+.cl-welcome h2,.cl-kpi-label,.cl-panel,.cl-table td,.cl-radar b,.cl-offender b,.cl-analysis span{color:#20242b!important}
+.cl-panel-title{color:#fff!important}
+.cl-panel-title span{color:#ffcc00!important}
+.cl-kpi-icon{color:#20242b}
+.cl-kpi-icon.cl-red,.cl-kpi-icon.cl-gray{color:#fff}
+.cl-panel small{color:#535b67!important}
+[data-testid="stMain"] [data-testid="stMetric"]{background:#fff;color:#20242b;border:1px solid #d9dce2;border-radius:12px;padding:12px}
+[data-testid="stMain"] [data-testid="stMetricLabel"],[data-testid="stMain"] [data-testid="stMetricValue"]{color:#20242b!important}
 @media(max-width:1100px){.cl-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cl-banner h1{white-space:normal}.cl-banner img{width:30%}.cl-kpi-value{font-size:29px}}
 @media(max-width:640px){.block-container{padding:1rem}.cl-banner img{display:none}.cl-banner-copy{padding:15px}.cl-banner h1{font-size:25px}.cl-table{font-size:12px}.cl-table td{padding:9px 3px}.cl-analysis{display:block}.cl-kpi{padding:10px;gap:7px}.cl-kpi-icon{font-size:20px;padding:7px}}
 </style>'''

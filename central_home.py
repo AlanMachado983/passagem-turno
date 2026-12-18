@@ -128,7 +128,7 @@ def mostrar_central(st, query, agora, abrir_nova, consultar_fluxo=None):
         st.markdown(painel('Evolução operacional — CDA 02','<small>Cargas registradas · últimos 7 dias</small>'),unsafe_allow_html=True)
         pontos=[{'Data':data.strftime('%d/%m'),'Cargas':total([r for r in rs if r['operacao']=='CDA 02'],'cargas_realizadas')} for data,rs in semana if any(r['operacao']=='CDA 02' for r in rs)]
         if pontos:
-            st.vega_lite_chart({'data':{'values':pontos},'mark':{'type':'bar','color':'#ffbd00','cornerRadiusTopLeft':5,'cornerRadiusTopRight':5},'encoding':{'x':{'field':'Data','type':'ordinal','sort':None,'axis':{'labelAngle':0}},'y':{'field':'Cargas','type':'quantitative'},'tooltip':[{'field':'Data'},{'field':'Cargas'}]},'height':200},use_container_width=True)
+            st.vega_lite_chart({'data':{'values':pontos},'mark':{'type':'bar','color':'#ffbd00','cornerRadiusTopLeft':5,'cornerRadiusTopRight':5},'encoding':{'x':{'field':'Data','type':'ordinal','sort':None,'axis':{'labelAngle':0}},'y':{'field':'Cargas','type':'quantitative'},'tooltip':[{'field':'Data'},{'field':'Cargas'}]},'height':200,'background':'#ffffff','config':{'view':{'stroke':None},'axis':{'labelColor':'#303640','titleColor':'#303640','gridColor':'#dce0e6'}}},use_container_width=True,theme=None)
             st.caption('Datas sem passagem não são apresentadas como produção zero.')
         else:
             st.info('Aguardando passagens do CDA 02 no período.')
